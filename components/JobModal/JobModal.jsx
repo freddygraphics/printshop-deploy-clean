@@ -22,7 +22,20 @@ const STATUS_STYLE = {
   Delivered: "bg-slate-200 text-slate-700",
   Cancelled: "bg-red-100 text-red-700",
 };
+function getShippingPackages(job) {
+  if (Array.isArray(job?.shippingPackages) && job.shippingPackages.length) {
+    return job.shippingPackages;
+  }
 
+  const numbers = job?.trackingNumbers?.length
+    ? job.trackingNumbers
+    : [job?.trackingNumber || ""];
+
+  return numbers.map((number) => ({
+    carrier: /^1Z/i.test(number) ? "UPS" : "",
+    trackingNumber: number,
+  }));
+}
 export default function JobModal({ job, onClose }) {
   const [editCustomerOpen, setEditCustomerOpen] = useState(false);
   const [currentCustomer, setCurrentCustomer] = useState(job?.client || null);
@@ -33,8 +46,31 @@ export default function JobModal({ job, onClose }) {
     job?.fulfillmentMethod || "",
   );
 
-  const [trackingNumber, setTrackingNumber] = useState(
-    job?.trackingNumber || "",
+  const [shippingPackages, setShippingPackages] = useState(() =>
+    getShippingPackages(job),
+  );
+
+  const [sendNotification, setSendNotification] = useState(true);
+  const [sendPickupNotification, setSendPickupNotification] = useState(
+    Boolean(job?.client?.email) && !job?.readyNotifiedAt,
+  );
+
+  const [pickupSaved, setPickupSaved] = useState(
+    job?.fulfillmentMethod === "pickup",
+  );
+
+  const [pickupNotified, setPickupNotified] = useState(
+    Boolean(job?.readyNotifiedAt),
+  );
+  const [shippingSaved, setShippingSaved] = useState(
+    job?.fulfillmentMethod === "shipping" &&
+      Boolean(job?.trackingNumbers?.length || job?.trackingNumber),
+  );
+
+  const [completingShipping, setCompletingShipping] = useState(false);
+
+  const [shippingNotified, setShippingNotified] = useState(
+    Boolean(job?.shippingNotifiedAt),
   );
 
   const [sendingNotification, setSendingNotification] = useState(false);
@@ -84,7 +120,22 @@ export default function JobModal({ job, onClose }) {
 
   useEffect(() => {
     setFulfillmentMethod(job?.fulfillmentMethod || "");
-    setTrackingNumber(job?.trackingNumber || "");
+
+    setShippingPackages(getShippingPackages(job));
+
+    setShippingNotified(Boolean(job?.shippingNotifiedAt));
+    setShippingSaved(
+      job?.fulfillmentMethod === "shipping" &&
+        Boolean(job?.trackingNumbers?.length || job?.trackingNumber),
+    );
+    setSendNotification(!job?.shippingNotifiedAt);
+    setSendPickupNotification(
+      Boolean(job?.client?.email) && !job?.readyNotifiedAt,
+    );
+
+    setPickupSaved(job?.fulfillmentMethod === "pickup");
+
+    setPickupNotified(Boolean(job?.readyNotifiedAt));
     setNotificationMessage("");
   }, [job]);
 
@@ -143,14 +194,57 @@ export default function JobModal({ job, onClose }) {
 
     onClose();
   }
+  async function completeShipping() {
+    if (completingShipping) return;
 
+    try {
+      setCompletingShipping(true);
+
+      const res = await fetch(`/api/jobs/${job.id}/shipping`, {
+        method: "PATCH",
+      });
+
+      const data = await res.json();
+
+      if (!res.ok) {
+        if (data.error === "PAYMENT_REQUIRED") {
+          setPaymentDialog({
+            open: true,
+            invoiceId: data.invoiceId,
+            invoiceNumber: data.invoiceNumber,
+            balance: data.balance,
+          });
+
+          return;
+        }
+
+        throw new Error(data.error || "Unable to complete job.");
+      }
+
+      onClose();
+    } catch (error) {
+      console.error("COMPLETE SHIPPING ERROR:", error);
+
+      setNotificationMessage(error.message || "Unable to complete job.");
+    } finally {
+      setCompletingShipping(false);
+    }
+  }
   async function selectFulfillmentMethod(method) {
     setFulfillmentMethod(method);
     setNotificationMessage("");
 
-    // ============================
-    // SAVE FULFILLMENT METHOD
-    // ============================
+    // Pickup se guarda únicamente al presionar su botón.
+    if (method === "pickup") {
+      setPickupSaved(false);
+      setSendPickupNotification(
+        Boolean(currentCustomer?.email) && !pickupNotified,
+      );
+      return;
+    }
+
+    setSendingNotification(true);
+
     try {
       const saveRes = await fetch(`/api/jobs/${job.id}`, {
         method: "PATCH",
@@ -167,75 +261,19 @@ export default function JobModal({ job, onClose }) {
       if (!saveRes.ok) {
         throw new Error(saveData.error || "Unable to save fulfillment method.");
       }
-    } catch (error) {
-      console.error("❌ SAVE FULFILLMENT METHOD ERROR:", error);
 
+      setPickupSaved(false);
+    } catch (error) {
       setNotificationMessage(
         error.message || "Unable to save fulfillment method.",
       );
-
-      return;
-    }
-
-    // ============================
-    // SHIPPING
-    // ============================
-    // Solo guardamos el método.
-    // La notificación se envía después con tracking.
-    if (method === "shipping") {
-      return;
-    }
-
-    // ============================
-    // PICKUP
-    // ============================
-    if (method === "pickup") {
-      try {
-        setSendingNotification(true);
-
-        const res = await fetch(`/api/jobs/${job.id}/notification`, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({
-            method: "pickup",
-          }),
-        });
-
-        const data = await res.json();
-
-        if (!res.ok) {
-          throw new Error(data.error || "Unable to send pickup notification.");
-        }
-
-        if (data.alreadySent) {
-          setNotificationMessage("Pickup notification was already sent.");
-        } else {
-          setNotificationMessage("Pickup notification sent.");
-        }
-      } catch (error) {
-        console.error("❌ PICKUP NOTIFICATION ERROR:", error);
-
-        // IMPORTANTE:
-        // Pickup queda seleccionado y guardado aunque falle el email.
-        setFulfillmentMethod("pickup");
-
-        setNotificationMessage(
-          error.message ||
-            "Customer could not be notified by email. You can still complete the pickup.",
-        );
-      } finally {
-        setSendingNotification(false);
-      }
+    } finally {
+      setSendingNotification(false);
     }
   }
 
-  async function sendShippingNotification() {
-    if (!trackingNumber.trim()) {
-      setNotificationMessage("Enter a tracking number.");
-      return;
-    }
+  async function savePickup() {
+    if (sendingNotification) return;
 
     try {
       setSendingNotification(true);
@@ -247,28 +285,94 @@ export default function JobModal({ job, onClose }) {
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
-          method: "shipping",
-          trackingNumber: trackingNumber.trim(),
+          method: "pickup",
+          sendNotification: sendPickupNotification,
         }),
       });
 
       const data = await res.json();
 
       if (!res.ok) {
-        throw new Error(data.error || "Unable to send shipping notification.");
+        throw new Error(data.error || "Unable to save pickup.");
       }
+
+      setPickupSaved(true);
+
+      if (data.alreadySent || data.notificationSent) {
+        setPickupNotified(true);
+      }
+
+      setSendPickupNotification(false);
+    } catch (error) {
+      setNotificationMessage(error.message || "Unable to save pickup.");
+    } finally {
+      setSendingNotification(false);
+    }
+  }
+
+  async function sendShippingNotification() {
+    const validPackages = shippingPackages
+      .map((item) => ({
+        carrier: item.carrier,
+        trackingNumber: item.trackingNumber.trim(),
+      }))
+      .filter((item) => item.trackingNumber);
+
+    if (!validPackages.length) {
+      setNotificationMessage("Enter a tracking number.");
+      return;
+    }
+
+    if (validPackages.some((item) => !item.carrier)) {
+      setNotificationMessage("Select a shipping carrier for each package.");
+      return;
+    }
+
+    try {
+      setSendingNotification(true);
+      setNotificationMessage("");
+      console.log("SHIPPING PACKAGES STATE:", shippingPackages);
+      console.log("PACKAGES TO SEND:", validPackages);
+      const res = await fetch(`/api/jobs/${job.id}/notification`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          method: "shipping",
+          shippingPackages: validPackages,
+          trackingNumbers: validPackages.map((item) => item.trackingNumber),
+          sendNotification,
+        }),
+      });
+
+      const data = await res.json();
+
+      if (!res.ok) {
+        throw new Error(data.error || "Unable to save shipping.");
+      }
+
+      setShippingPackages(data.shippingPackages || validPackages);
+
+      setShippingSaved(true);
 
       if (data.alreadySent) {
-        setNotificationMessage("Shipping notification was already sent.");
+        setShippingNotified(true);
+        setNotificationMessage(
+          "Shipping saved. Notification was already sent.",
+        );
+      } else if (data.notificationSent) {
+        setShippingNotified(true);
+        setNotificationMessage("Shipping saved. Notification sent.");
       } else {
-        setNotificationMessage("Shipping notification sent.");
+        setNotificationMessage("Shipping saved successfully.");
       }
-    } catch (error) {
-      console.error("❌ SHIPPING NOTIFICATION ERROR:", error);
 
-      setNotificationMessage(
-        error.message || "Unable to send shipping notification.",
-      );
+      setSendNotification(false);
+    } catch (error) {
+      console.error("SHIPPING ERROR:", error);
+
+      setNotificationMessage(error.message || "Unable to save shipping.");
     } finally {
       setSendingNotification(false);
     }
@@ -503,7 +607,7 @@ export default function JobModal({ job, onClose }) {
                       >
                         <option value="">Select method...</option>
                         <option value="pickup">Ready for Pickup</option>
-                        <option value="shipping">Shipping</option>
+                        <option value="shipping">Ready for Shipping</option>
                       </select>
 
                       {/* LOADING */}
@@ -511,7 +615,7 @@ export default function JobModal({ job, onClose }) {
                       {sendingNotification &&
                         fulfillmentMethod === "pickup" && (
                           <div className="mt-3 text-sm text-blue-600">
-                            Sending pickup notification...
+                            Processing pickup...
                           </div>
                         )}
 
@@ -535,25 +639,71 @@ export default function JobModal({ job, onClose }) {
 
                       {fulfillmentMethod === "pickup" && (
                         <div className="mt-6">
-                          <div className="mb-4 rounded-lg bg-green-50 border border-green-200 px-3 py-2">
-                            <div className="text-sm font-medium text-green-700">
-                              Ready for Pickup
-                            </div>
-                            <div className="text-xs text-green-600 mt-1">
-                              {job.readyNotifiedAt
-                                ? "✓ Pickup notification sent"
-                                : "Ready for pickup selected"}
-                            </div>
-                          </div>
+                          {!pickupSaved && (
+                            <>
+                              {!currentCustomer?.email?.trim() && (
+                                <div className="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-700">
+                                  Customer does not have an email address. You
+                                  can continue without notification.
+                                </div>
+                              )}
 
-                          <div className="mt-4">
-                            <button
-                              onClick={() => setShowConfirmPickup(true)}
-                              className="w-full rounded-lg bg-green-600 py-2.5 text-sm font-medium text-white hover:bg-green-700 transition"
-                            >
-                              Complete Pickup
-                            </button>
-                          </div>
+                              <label className="flex items-center gap-2">
+                                <input
+                                  type="checkbox"
+                                  checked={sendPickupNotification}
+                                  disabled={
+                                    sendingNotification ||
+                                    pickupNotified ||
+                                    !currentCustomer?.email?.trim()
+                                  }
+                                  onChange={(e) =>
+                                    setSendPickupNotification(e.target.checked)
+                                  }
+                                  className="h-4 w-4 rounded border-gray-300 accent-blue-600"
+                                />
+
+                                <span className="text-sm text-gray-700">
+                                  Send Notification
+                                </span>
+                              </label>
+
+                              <button
+                                type="button"
+                                onClick={savePickup}
+                                disabled={sendingNotification}
+                                className="mt-4 w-full rounded-lg bg-blue-600 py-2.5 text-sm font-medium text-white hover:bg-blue-700 disabled:bg-gray-300"
+                              >
+                                {sendingNotification
+                                  ? "Processing..."
+                                  : "Ready for Pickup"}
+                              </button>
+                            </>
+                          )}
+
+                          {pickupSaved && (
+                            <>
+                              <div className="mb-4 rounded-lg bg-green-50 border border-green-200 px-3 py-2">
+                                <div className="text-sm font-medium text-green-700">
+                                  Ready for Pickup
+                                </div>
+
+                                <div className="text-xs text-green-600 mt-1">
+                                  {pickupNotified
+                                    ? "✓ Pickup notification sent"
+                                    : "Ready for pickup without notification"}
+                                </div>
+                              </div>
+
+                              <button
+                                type="button"
+                                onClick={() => setShowConfirmPickup(true)}
+                                className="w-full rounded-lg bg-green-600 py-2.5 text-sm font-medium text-white hover:bg-green-700 transition"
+                              >
+                                Complete Pickup
+                              </button>
+                            </>
+                          )}
                         </div>
                       )}
 
@@ -563,7 +713,7 @@ export default function JobModal({ job, onClose }) {
 
                       {fulfillmentMethod === "shipping" && (
                         <div className="mt-6">
-                          {job.shippingNotifiedAt && (
+                          {shippingNotified && (
                             <div className="mb-4 rounded-lg border border-green-200 bg-green-50 px-3 py-2">
                               <div className="text-sm font-medium text-green-700">
                                 ✓ Shipping notification sent
@@ -571,31 +721,165 @@ export default function JobModal({ job, onClose }) {
                             </div>
                           )}
 
-                          <label className="block text-sm font-medium text-gray-700 mb-2">
-                            Tracking Number
+                          <div className="space-y-3">
+                            {shippingPackages.map((item, index) => (
+                              <div
+                                key={index}
+                                className="rounded-lg border border-gray-200 bg-gray-50 p-3"
+                              >
+                                <div className="mb-3 flex items-center justify-between">
+                                  <span className="text-sm font-semibold text-gray-700">
+                                    Package {index + 1}
+                                  </span>
+
+                                  {shippingPackages.length > 1 &&
+                                    !shippingSaved && (
+                                      <button
+                                        type="button"
+                                        disabled={sendingNotification}
+                                        onClick={() =>
+                                          setShippingPackages((prev) =>
+                                            prev.filter((_, i) => i !== index),
+                                          )
+                                        }
+                                        className="rounded p-1 text-gray-400 hover:bg-red-50 hover:text-red-600"
+                                      >
+                                        <X size={16} />
+                                      </button>
+                                    )}
+                                </div>
+
+                                <label className="mb-1 block text-sm text-gray-700">
+                                  Shipping Carrier
+                                </label>
+
+                                <select
+                                  value={item.carrier}
+                                  disabled={
+                                    sendingNotification || shippingSaved
+                                  }
+                                  onChange={(e) =>
+                                    setShippingPackages((prev) =>
+                                      prev.map((pkg, i) =>
+                                        i === index
+                                          ? { ...pkg, carrier: e.target.value }
+                                          : pkg,
+                                      ),
+                                    )
+                                  }
+                                  className="mb-3 w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm"
+                                >
+                                  <option value="">Select Carrier</option>
+                                  <option value="UPS">UPS</option>
+                                  <option value="USPS">USPS</option>
+                                  <option value="FedEx">FedEx</option>
+                                  <option value="DHL">DHL</option>
+                                  <option value="Other">Other</option>
+                                </select>
+
+                                <label className="mb-1 block text-sm text-gray-700">
+                                  Tracking Number
+                                </label>
+
+                                <input
+                                  type="text"
+                                  value={item.trackingNumber}
+                                  disabled={
+                                    sendingNotification || shippingSaved
+                                  }
+                                  onChange={(e) => {
+                                    const value = e.target.value;
+
+                                    setShippingPackages((prev) =>
+                                      prev.map((pkg, i) =>
+                                        i === index
+                                          ? {
+                                              ...pkg,
+                                              trackingNumber: value,
+                                              carrier:
+                                                !pkg.carrier &&
+                                                /^1Z/i.test(value)
+                                                  ? "UPS"
+                                                  : pkg.carrier,
+                                            }
+                                          : pkg,
+                                      ),
+                                    );
+                                  }}
+                                  placeholder="Enter tracking number"
+                                  className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-blue-500"
+                                />
+                              </div>
+                            ))}
+                          </div>
+
+                          {!shippingSaved && (
+                            <button
+                              type="button"
+                              disabled={sendingNotification}
+                              onClick={() =>
+                                setShippingPackages((prev) => [
+                                  ...prev,
+                                  {
+                                    carrier: "",
+                                    trackingNumber: "",
+                                  },
+                                ])
+                              }
+                              className="mt-3 text-sm font-medium text-blue-600 hover:text-blue-800"
+                            >
+                              + Add Tracking Number
+                            </button>
+                          )}
+
+                          <label className="mt-5 flex items-center gap-2">
+                            <input
+                              type="checkbox"
+                              checked={sendNotification}
+                              disabled={
+                                sendingNotification ||
+                                shippingNotified ||
+                                shippingSaved
+                              }
+                              onChange={(e) =>
+                                setSendNotification(e.target.checked)
+                              }
+                              className="h-4 w-4 rounded border-gray-300 accent-blue-600"
+                            />
+
+                            <span className="text-sm text-gray-700">
+                              Send Notification
+                            </span>
                           </label>
 
-                          <input
-                            type="text"
-                            value={trackingNumber}
-                            onChange={(e) => setTrackingNumber(e.target.value)}
-                            placeholder="Enter tracking number"
-                            disabled={sendingNotification}
-                            className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-blue-500 disabled:bg-gray-100"
-                          />
-
-                          <button
-                            type="button"
-                            onClick={sendShippingNotification}
-                            disabled={
-                              sendingNotification || !trackingNumber.trim()
-                            }
-                            className="mt-3 w-full rounded-lg bg-blue-600 py-2.5 text-sm font-medium text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-gray-300 transition"
-                          >
-                            {sendingNotification
-                              ? "Sending..."
-                              : "Send Shipping Notification"}
-                          </button>
+                          {shippingSaved ? (
+                            <button
+                              type="button"
+                              onClick={completeShipping}
+                              disabled={completingShipping}
+                              className="mt-4 w-full rounded-lg bg-green-600 py-2.5 text-sm font-medium text-white hover:bg-green-700 disabled:bg-gray-300"
+                            >
+                              {completingShipping
+                                ? "Completing..."
+                                : "Complete Job"}
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={sendShippingNotification}
+                              disabled={
+                                sendingNotification ||
+                                !shippingPackages.some((item) =>
+                                  item.trackingNumber.trim(),
+                                )
+                              }
+                              className="mt-4 w-full rounded-lg bg-blue-600 py-2.5 text-sm font-medium text-white hover:bg-blue-700 disabled:bg-gray-300"
+                            >
+                              {sendingNotification
+                                ? "Processing..."
+                                : "Shipping"}
+                            </button>
+                          )}
                         </div>
                       )}
                     </div>

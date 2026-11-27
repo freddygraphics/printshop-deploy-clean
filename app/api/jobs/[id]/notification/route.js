@@ -4,17 +4,93 @@ import { NextResponse } from "next/server";
 
 import prisma from "@/lib/db";
 import { sendEmail } from "@/lib/mailer";
+const SHIPPING_CARRIERS = ["UPS", "USPS", "FedEx", "DHL", "Other"];
 
+function getTrackingUrl(carrier, trackingNumber) {
+  const number = encodeURIComponent(trackingNumber);
+
+  switch (carrier) {
+    case "UPS":
+      return `https://www.ups.com/track?tracknum=${number}`;
+
+    case "USPS":
+      return `https://tools.usps.com/go/TrackConfirmAction?tLabels=${number}`;
+
+    case "FedEx":
+      return `https://www.fedex.com/fedextrack/?trknbr=${number}`;
+
+    case "DHL":
+      return `https://www.dhl.com/us-en/home/tracking.html?tracking-id=${number}`;
+
+    default:
+      return null;
+  }
+}
+
+function escapeHtml(value) {
+  return String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
 export async function POST(req, context) {
   try {
     const { id } = await context.params;
     const jobId = Number(id);
 
     const body = await req.json();
-
+    console.log("SHIPPING BODY:", JSON.stringify(body, null, 2));
     const method = body?.method;
-    const trackingNumber = body?.trackingNumber?.trim();
 
+    const sendNotification = body?.sendNotification !== false;
+
+    const rawPackages = Array.isArray(body?.shippingPackages)
+      ? body.shippingPackages
+      : (Array.isArray(body?.trackingNumbers)
+          ? body.trackingNumbers
+          : [body?.trackingNumber]
+        ).map((number) => ({
+          carrier: /^1Z/i.test(number || "") ? "UPS" : "Other",
+          trackingNumber: number,
+        }));
+
+    const normalizedPackages = rawPackages
+      .map((item) => ({
+        carrier: String(item?.carrier || "").trim(),
+        trackingNumber: String(item?.trackingNumber || "").trim(),
+      }))
+      .filter((item) => item.trackingNumber);
+
+    if (
+      method === "shipping" &&
+      normalizedPackages.some(
+        (item) => !SHIPPING_CARRIERS.includes(item.carrier),
+      )
+    ) {
+      return NextResponse.json(
+        { error: "Select a valid shipping carrier for each package." },
+        { status: 400 },
+      );
+    }
+
+    const shippingPackages = [
+      ...new Map(
+        normalizedPackages.map((item) => [
+          `${item.carrier}:${item.trackingNumber}`,
+          item,
+        ]),
+      ).values(),
+    ];
+
+    const trackingNumbers = shippingPackages.map((item) => item.trackingNumber);
+
+    const trackingNumber = trackingNumbers[0] || "";
+    console.log(
+      "FINAL SHIPPING PACKAGES:",
+      JSON.stringify(shippingPackages, null, 2),
+    );
     // --------------------------------------------------
     // VALIDAR METHOD
     // --------------------------------------------------
@@ -79,7 +155,12 @@ export async function POST(req, context) {
 
     const customerEmail = job.client?.email?.trim();
 
-    if (!customerEmail) {
+    if (
+      !customerEmail &&
+      sendNotification &&
+      ((method === "pickup" && !job.readyNotifiedAt) ||
+        (method === "shipping" && !job.shippingNotifiedAt))
+    ) {
       return NextResponse.json(
         {
           error: "Customer does not have an email address.",
@@ -98,13 +179,29 @@ export async function POST(req, context) {
     // ==================================================
 
     if (method === "pickup") {
-      // Evitar email duplicado
-      if (job.readyNotifiedAt) {
+      // Guardar sin enviar correo o evitar duplicados
+      if (!sendNotification || job.readyNotifiedAt) {
+        const updatedJob = await prisma.job.update({
+          where: {
+            id: jobId,
+          },
+          data: {
+            fulfillmentMethod: "pickup",
+            trackingNumber: null,
+            trackingNumbers: [],
+            shippingPackages: [],
+          },
+        });
+
         return NextResponse.json({
           success: true,
-          alreadySent: true,
+          alreadySent: Boolean(job.readyNotifiedAt),
+          notificationSent: false,
           method: "pickup",
-          message: "Pickup notification was already sent.",
+          message: job.readyNotifiedAt
+            ? "Pickup notification was already sent."
+            : "Pickup saved without notification.",
+          job: updatedJob,
         });
       }
 
@@ -398,6 +495,8 @@ margin: 0;
           fulfillmentMethod: "pickup",
           readyNotifiedAt: new Date(),
           trackingNumber: null,
+          trackingNumbers: [],
+          shippingPackages: [],
         },
       });
 
@@ -405,6 +504,8 @@ margin: 0;
 
       return NextResponse.json({
         success: true,
+        alreadySent: false,
+        notificationSent: true,
         method: "pickup",
         message: "Pickup notification sent.",
         job: updatedJob,
@@ -435,13 +536,29 @@ margin: 0;
       // EVITAR EMAIL DUPLICADO
       // ------------------------------------------------
 
-      if (job.shippingNotifiedAt) {
+      if (!sendNotification || job.shippingNotifiedAt) {
+        const updatedJob = await prisma.job.update({
+          where: {
+            id: jobId,
+          },
+          data: {
+            fulfillmentMethod: "shipping",
+            trackingNumber,
+            trackingNumbers,
+            shippingPackages,
+          },
+        });
+
         return NextResponse.json({
           success: true,
-          alreadySent: true,
+          alreadySent: Boolean(job.shippingNotifiedAt),
+          notificationSent: false,
           method: "shipping",
-          trackingNumber: job.trackingNumber,
-          message: "Shipping notification was already sent.",
+          trackingNumber,
+          trackingNumbers,
+          shippingPackages,
+          message: "Shipping saved successfully.",
+          job: updatedJob,
         });
       }
 
@@ -500,49 +617,108 @@ margin: 0;
                 has been shipped.
               </p>
 
-              <!-- TRACKING -->
+           
+           ${shippingPackages
+             .map((item, index) => {
+               const trackingUrl = getTrackingUrl(
+                 item.carrier,
+                 item.trackingNumber,
+               );
 
-              <div
+               const safeNumber = escapeHtml(item.trackingNumber);
+               const safeCarrier = escapeHtml(item.carrier);
+
+               return `
+      <div style="
+        background:#f3f6fa;
+        border-left:4px solid #1D2959;
+        padding:18px 20px;
+        margin-bottom:12px;
+      ">
+        <div style="
+          font-size:12px;
+          color:#64748b;
+          margin-bottom:8px;
+        ">
+          PACKAGE ${index + 1} OF ${shippingPackages.length}
+        </div>
+
+        <div style="
+          font-size:18px;
+          font-weight:bold;
+          color:#1D2959;
+          margin-bottom:12px;
+        ">
+          ${safeCarrier}
+        </div>
+
+        <div style="
+          font-size:12px;
+          color:#475569;
+          margin-bottom:6px;
+        ">
+          TRACKING NUMBER
+        </div>
+
+        ${
+          trackingUrl
+            ? `
+              <a
+                href="${escapeHtml(trackingUrl)}"
+                target="_blank"
                 style="
-                  margin: 24px 0;
-                  padding: 20px;
-                  background: #f5f7fb;
-                  border: 1px solid #e5e7eb;
-                  border-left: 4px solid #1D2959;
+                  font-size:18px;
+                  font-weight:bold;
+                  color:#2563eb;
+                  text-decoration:underline;
+                  word-break:break-all;
                 "
               >
-                <div
-                  style="
-                    color: #666666;
-                    font-size: 13px;
-                    font-weight: 700;
-                    text-transform: uppercase;
-                    margin-bottom: 8px;
-                  "
-                >
-                  Tracking Number
-                </div>
+                ${safeNumber}
+              </a>
 
-                <div
+              <div style="margin-top:16px;">
+                <a
+                  href="${escapeHtml(trackingUrl)}"
+                  target="_blank"
                   style="
-                    color: #1D2959;
-                    font-size: 20px;
-                    font-weight: 700;
-                    word-break: break-all;
+                    display:inline-block;
+                    background:#1D2959;
+                    color:#ffffff;
+                    padding:12px 22px;
+                    border-radius:6px;
+                    text-decoration:none;
+                    font-size:14px;
+                    font-weight:bold;
                   "
                 >
-                  ${trackingNumber}
-                </div>
+                  Track Package
+                </a>
               </div>
+            `
+            : `
+              <div style="
+                font-size:18px;
+                font-weight:bold;
+                color:#1D2959;
+              ">
+                ${safeNumber}
+              </div>
+            `
+        }
+      </div>
+    `;
+             })
+             .join("")}
 
-              <p
+  <p
                 style="
                   margin-top: 24px;
                   font-size: 15px;
                   line-height: 1.7;
                 "
               >
-                You can use the tracking number above to follow
+                You can use the Tracking Numbers above to follow
                 your shipment with the shipping carrier.
               </p>
 
@@ -596,6 +772,8 @@ margin: 0;
         data: {
           fulfillmentMethod: "shipping",
           trackingNumber,
+          trackingNumbers,
+          shippingPackages,
           shippingNotifiedAt: new Date(),
         },
       });
@@ -608,6 +786,9 @@ margin: 0;
         success: true,
         method: "shipping",
         trackingNumber,
+        trackingNumbers,
+        shippingPackages,
+        notificationSent: true,
         message: "Shipping notification sent.",
         job: updatedJob,
       });

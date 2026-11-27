@@ -71,6 +71,8 @@ export async function GET() {
 
         fulfillmentMethod: true,
         trackingNumber: true,
+        trackingNumbers: true,
+        shippingPackages: true,
         readyNotifiedAt: true,
         shippingNotifiedAt: true,
 

@@ -367,9 +367,11 @@ model Job {
 
   readyNotifiedAt DateTime?
 
-  // NUEVO
+  // FULFILLMENT
   fulfillmentMethod  String?
   trackingNumber     String?
+  trackingNumbers    String[]  @default([])
+  shippingPackages   Json      @default("[]")
   shippingNotifiedAt DateTime?
 
   archived    Boolean   @default(false)

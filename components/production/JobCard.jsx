@@ -55,13 +55,13 @@ export default function JobCard({ job, onOpen, isOverlay = false }) {
       {...(!isOverlay ? attributes : {})}
       {...(!isOverlay ? listeners : {})}
     >
-      {/* IMAGE — FULL WIDTH REAL */}
+      {/* IMAGE — FULL PREVIEW */}
       {imageFile && (
-        <div className="w-full h-36 overflow-hidden">
+        <div className="w-full h-[160px] bg-gray-50 flex items-center justify-center overflow-hidden">
           <img
             src={imageFile.url}
             alt="Job preview"
-            className="w-full h-full object-cover"
+            className="w-full h-full object-contain object-center"
           />
         </div>
       )}
