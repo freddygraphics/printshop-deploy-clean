@@ -140,6 +140,130 @@ export async function POST(req) {
           : {};
 
     // -------------------------------------------------------
+    // SOCIAL VINYL VALIDATION
+    // -------------------------------------------------------
+
+    if (
+      normalizedTemplateType === "social-vinyl" ||
+      normalizedCategory === "social-vinyl"
+    ) {
+      const config = resolvedDefaultOptions.socialVinyl;
+
+      if (!config || config.previewType !== "social-vinyl") {
+        return Response.json(
+          { error: "Social Vinyl configuration is required." },
+          { status: 400 },
+        );
+      }
+
+      const isValidWidth = (value) =>
+        typeof value === "number" &&
+        Number.isFinite(value) &&
+        value > 0 &&
+        Math.abs(value * 100 - Math.round(value * 100)) < 0.000001;
+
+      const minWidth = config.minWidth;
+      const maxWidth = config.maxWidth;
+      const defaultWidth = config.defaultWidth;
+
+      if (
+        !isValidWidth(minWidth) ||
+        !isValidWidth(maxWidth) ||
+        !isValidWidth(defaultWidth) ||
+        maxWidth < minWidth ||
+        defaultWidth < minWidth ||
+        defaultWidth > maxWidth
+      ) {
+        return Response.json(
+          { error: "Invalid Social Vinyl dimensions." },
+          { status: 400 },
+        );
+      }
+
+      const widthPricing = config.widthPricing;
+
+      if (!Array.isArray(widthPricing) || widthPricing.length === 0) {
+        return Response.json(
+          { error: "Width pricing is required." },
+          { status: 400 },
+        );
+      }
+
+      const invalidRows = widthPricing.some(
+        (row) =>
+          !row ||
+          !isValidWidth(row.minWidth) ||
+          !isValidWidth(row.maxWidth) ||
+          !Number.isFinite(row.unitPrice) ||
+          row.unitPrice <= 0 ||
+          row.minWidth > row.maxWidth ||
+          row.minWidth < minWidth ||
+          row.maxWidth > maxWidth,
+      );
+
+      if (invalidRows) {
+        return Response.json(
+          { error: "Invalid Social Vinyl pricing ranges." },
+          { status: 400 },
+        );
+      }
+
+      const sortedPricing = [...widthPricing].sort(
+        (a, b) => a.minWidth - b.minWidth,
+      );
+
+      const toHundredths = (value) => Math.round(value * 100);
+
+      const invalidCoverage = sortedPricing.some((row, index) => {
+        const previous = sortedPricing[index - 1];
+
+        return (
+          (index === 0 &&
+            toHundredths(row.minWidth) !== toHundredths(minWidth)) ||
+          (previous &&
+            toHundredths(row.minWidth) !==
+              toHundredths(previous.maxWidth) + 1) ||
+          (index === sortedPricing.length - 1 &&
+            toHundredths(row.maxWidth) !== toHundredths(maxWidth))
+        );
+      });
+
+      if (invalidCoverage) {
+        return Response.json(
+          {
+            error:
+              "Pricing ranges must cover all widths without gaps or overlaps.",
+          },
+          { status: 400 },
+        );
+      }
+
+      const requiredOptions = [
+        config.availableFonts,
+        config.availableNetworks,
+        config.availableIconStyles,
+        config.colors,
+      ];
+
+      if (
+        requiredOptions.some(
+          (options) => !Array.isArray(options) || options.length === 0,
+        )
+      ) {
+        return Response.json(
+          {
+            error: "Select at least one font, network, icon style and color.",
+          },
+          { status: 400 },
+        );
+      }
+
+      resolvedDefaultOptions.socialVinyl = {
+        ...config,
+        widthPricing: sortedPricing,
+      };
+    }
+    // -------------------------------------------------------
     // CUSTOM FIELDS
     // -------------------------------------------------------
 

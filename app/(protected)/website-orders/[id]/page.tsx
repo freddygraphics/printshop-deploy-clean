@@ -15,6 +15,37 @@ import {
   CreditCard,
 } from "lucide-react";
 
+type TruckLetteringCustomization = {
+  type: "truck-lettering";
+
+  lines?: Array<{
+    id?: string;
+    label?: string;
+    text?: string;
+    targetWidth?: number;
+    scale?: number;
+    calculatedHeight?: number;
+  }>;
+
+  font?: string;
+
+  color?: {
+    name?: string;
+    value?: string;
+  };
+};
+
+type SocialVinylCustomization = {
+  type: "social-vinyl";
+  text: string;
+  font: string;
+  color: string;
+  network: string;
+  iconStyle: "plain" | "square" | "rounded" | "circle";
+  width: number;
+  height: number;
+};
+
 type OrderItem = {
   productId?: number;
   productName?: string;
@@ -31,25 +62,7 @@ type OrderItem = {
     priceType?: string;
   }>;
 
-  customization?: {
-    type?: string;
-
-    lines?: Array<{
-      id?: string;
-      label?: string;
-      text?: string;
-      targetWidth?: number;
-      scale?: number;
-      calculatedHeight?: number;
-    }>;
-
-    font?: string;
-
-    color?: {
-      name?: string;
-      value?: string;
-    };
-  };
+  customization?: TruckLetteringCustomization | SocialVinylCustomization;
 };
 
 type WebsiteOrder = {
@@ -524,9 +537,133 @@ export default function WebsiteOrderDetailPage() {
                             ))}
                           </div>
                         )}
+                        {/* SOCIAL VINYL CUSTOMIZATION */}
 
-                        {/* CUSTOM PRODUCT CONFIGURATION */}
-                        {item.customization && (
+                        {item.customization?.type === "social-vinyl" && (
+                          <div className="mt-4 rounded-lg border border-blue-100 bg-blue-50/50 p-4">
+                            <p className="mb-3 text-xs font-bold uppercase tracking-wide text-[#1D2959]">
+                              Social Vinyl Customization
+                            </p>
+
+                            {/* TEXT PREVIEW */}
+
+                            <div className="rounded-lg bg-[#374151] px-4 py-8 text-center">
+                              <p
+                                className="break-all text-xl font-bold sm:text-3xl"
+                                style={{
+                                  color: item.customization.color,
+                                }}
+                              >
+                                {item.customization.text}
+                              </p>
+                            </div>
+
+                            {/* CONFIGURATION DETAILS */}
+
+                            <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                              {/* CUSTOM TEXT */}
+
+                              <div className="rounded-md border border-gray-200 bg-white px-3 py-2 sm:col-span-2">
+                                <p className="text-xs font-medium text-gray-500">
+                                  Custom Text
+                                </p>
+
+                                <p className="mt-1 break-all text-sm font-semibold text-gray-900">
+                                  {item.customization.text}
+                                </p>
+                              </div>
+
+                              {/* SOCIAL NETWORK */}
+
+                              <div className="rounded-md border border-gray-200 bg-white px-3 py-2">
+                                <p className="text-xs font-medium text-gray-500">
+                                  Social Network
+                                </p>
+
+                                <p className="mt-1 text-sm font-semibold text-gray-900">
+                                  {item.customization.network}
+                                </p>
+                              </div>
+
+                              {/* ICON STYLE */}
+
+                              <div className="rounded-md border border-gray-200 bg-white px-3 py-2">
+                                <p className="text-xs font-medium text-gray-500">
+                                  Icon Style
+                                </p>
+
+                                <p className="mt-1 text-sm font-semibold capitalize text-gray-900">
+                                  {item.customization.network === "None"
+                                    ? "—"
+                                    : item.customization.iconStyle === "plain"
+                                      ? "Original"
+                                      : item.customization.iconStyle}
+                                </p>
+                              </div>
+
+                              {/* FONT */}
+
+                              <div className="rounded-md border border-gray-200 bg-white px-3 py-2">
+                                <p className="text-xs font-medium text-gray-500">
+                                  Font
+                                </p>
+
+                                <p className="mt-1 text-sm font-semibold text-gray-900">
+                                  {item.customization.font}
+                                </p>
+                              </div>
+
+                              {/* VINYL COLOR */}
+
+                              <div className="rounded-md border border-gray-200 bg-white px-3 py-2">
+                                <p className="text-xs font-medium text-gray-500">
+                                  Vinyl Color
+                                </p>
+
+                                <div className="mt-1 flex items-center gap-2">
+                                  <span
+                                    className="h-5 w-5 shrink-0 rounded-full border border-gray-300"
+                                    style={{
+                                      backgroundColor: item.customization.color,
+                                    }}
+                                  />
+
+                                  <span className="text-sm font-semibold text-gray-900">
+                                    {item.customization.color}
+                                  </span>
+                                </div>
+                              </div>
+
+                              {/* FINISHED WIDTH */}
+
+                              <div className="rounded-md border border-gray-200 bg-white px-3 py-2">
+                                <p className="text-xs font-medium text-gray-500">
+                                  Finished Width
+                                </p>
+
+                                <p className="mt-1 text-lg font-semibold text-[#1D2959]">
+                                  {Number(item.customization.width).toFixed(2)}
+                                  &quot;
+                                </p>
+                              </div>
+
+                              {/* FINISHED HEIGHT */}
+
+                              <div className="rounded-md border border-gray-200 bg-white px-3 py-2">
+                                <p className="text-xs font-medium text-gray-500">
+                                  Finished Height
+                                </p>
+
+                                <p className="mt-1 text-lg font-semibold text-[#1D2959]">
+                                  {Number(item.customization.height).toFixed(2)}
+                                  &quot;
+                                </p>
+                              </div>
+                            </div>
+                          </div>
+                        )}
+                        {/* TRUCK LETTERING CUSTOMIZATION */}
+                        {item.customization?.type === "truck-lettering" && (
                           <div className="mt-4 rounded-lg border border-blue-100 bg-blue-50/50 p-4">
                             <p className="mb-3 text-xs font-bold uppercase tracking-wide text-[#1D2959]">
                               Customization

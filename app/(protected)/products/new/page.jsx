@@ -270,6 +270,7 @@ export default function NewProductPage() {
               <option value="yard-signs">Yard Signs</option>
 
               <option value="truck-lettering">Truck Lettering</option>
+              <option value="social-vinyl">Social Custom Vinyl</option>
             </select>
 
             <p className="mt-2 text-xs text-gray-500">

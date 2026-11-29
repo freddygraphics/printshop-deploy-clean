@@ -1,9 +1,41 @@
+import { timingSafeEqual } from "node:crypto";
 import { formatOrderNumber } from "@/lib/order-number";
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { sendEmail } from "@/lib/mailer";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+
+type TruckLetteringCustomization = {
+  type: "truck-lettering";
+
+  lines?: Array<{
+    id?: string;
+    label?: string;
+    text?: string;
+    targetWidth?: number;
+    scale?: number;
+    calculatedHeight?: number;
+  }>;
+
+  font?: string;
+
+  color?: {
+    name?: string;
+    value?: string;
+  };
+};
+
+type SocialVinylCustomization = {
+  type: "social-vinyl";
+  text: string;
+  font: string;
+  color: string;
+  network: string;
+  iconStyle: "plain" | "square" | "rounded" | "circle";
+  width: number;
+  height: number;
+};
 
 type WebsiteOrderItem = {
   productId: number;
@@ -21,25 +53,7 @@ type WebsiteOrderItem = {
     priceType: string;
   }>;
 
-  customization?: {
-    type?: string;
-
-    lines?: Array<{
-      id?: string;
-      label?: string;
-      text?: string;
-      targetWidth?: number;
-      scale?: number;
-      calculatedHeight?: number;
-    }>;
-
-    font?: string;
-
-    color?: {
-      name?: string;
-      value?: string;
-    };
-  };
+  customization?: TruckLetteringCustomization | SocialVinylCustomization;
 };
 
 type WebsiteOrderPayload = {
@@ -75,9 +89,40 @@ type WebsiteOrderPayload = {
     orderId?: string;
   };
 };
-
+function escapeHtml(value: unknown): string {
+  return String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
 export async function POST(request: Request) {
   try {
+    const apiSecret = process.env.WEBSITE_API_SECRET;
+
+    if (!apiSecret) {
+      return NextResponse.json(
+        { error: "Website API is not configured." },
+        { status: 500 },
+      );
+    }
+
+    const receivedSecret = request.headers.get("x-website-api-secret") || "";
+
+    const expected = Buffer.from(apiSecret);
+    const received = Buffer.from(receivedSecret);
+
+    if (
+      expected.length !== received.length ||
+      !timingSafeEqual(expected, received)
+    ) {
+      return NextResponse.json(
+        { error: "Unauthorized request." },
+        { status: 401 },
+      );
+    }
+
     const body = (await request.json()) as WebsiteOrderPayload;
 
     if (!body?.customer?.fullName) {
@@ -230,8 +275,67 @@ export async function POST(request: Request) {
         `
             : "";
 
-        const customizationHtml = item.customization
-          ? `
+        const customizationHtml =
+          item.customization?.type === "social-vinyl"
+            ? `
+      <div style="
+        margin-top:12px;
+        padding:12px;
+        background:#f8fafc;
+        border:1px solid #e5e7eb;
+      ">
+
+        <div style="
+          margin-bottom:12px;
+          font-size:13px;
+          font-weight:700;
+          color:#1D2959;
+        ">
+          CUSTOM VINYL DETAILS
+        </div>
+
+        <div style="margin-top:8px;color:#555;">
+          <strong>Text:</strong>
+          ${escapeHtml(item.customization.text)}
+        </div>
+
+        <div style="margin-top:8px;color:#555;">
+          <strong>Social Network:</strong>
+          ${escapeHtml(item.customization.network)}
+        </div>
+
+        <div style="margin-top:8px;color:#555;">
+          <strong>Icon Style:</strong>
+          ${
+            item.customization.network === "None"
+              ? "—"
+              : item.customization.iconStyle === "plain"
+                ? "Original"
+                : escapeHtml(item.customization.iconStyle)
+          }
+        </div>
+
+        <div style="margin-top:8px;color:#555;">
+          <strong>Font:</strong>
+          ${escapeHtml(item.customization.font)}
+        </div>
+
+        <div style="margin-top:8px;color:#555;">
+          <strong>Vinyl Color:</strong>
+          ${escapeHtml(item.customization.color)}
+        </div>
+
+        <div style="margin-top:8px;color:#555;">
+          <strong>Finished Dimensions:</strong>
+          ${Number(item.customization.width).toFixed(2)}" W
+          ×
+          ${Number(item.customization.height).toFixed(2)}" H
+        </div>
+
+      </div>
+    `
+            : item.customization?.type === "truck-lettering"
+              ? `
     <div
       style="
         margin-top:12px;
@@ -305,7 +409,7 @@ export async function POST(request: Request) {
       }
     </div>
   `
-          : "";
+              : "";
         return `
       <div style="padding:16px 0;border-bottom:1px solid #e5e7eb;">
         <div style="font-size:16px;font-weight:700;color:#1D2959;">
