@@ -63,3 +63,38 @@ body {
 .modal-content {
   @apply bg-white rounded-xl shadow-2xl p-6 w-full max-w-xl border border-border;
 }
+@font-face {
+  font-family: "Vampire Wars";
+  src: url("/fonts/vampire-wars.ttf") format("truetype");
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "American Captain";
+  src: url("/fonts/american-captain.ttf") format("truetype");
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Brunson";
+  src: url("/fonts/brunson.ttf") format("truetype");
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Coolvetica";
+  src: url("/fonts/coolvetica.otf") format("opentype");
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Dragon Slayer";
+  src: url("/fonts/dragon-slayer.ttf") format("truetype");
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Komika Axis";
+  src: url("/fonts/komika-axis.ttf") format("truetype");
+  font-display: swap;
+}
