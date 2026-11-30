@@ -1,7 +1,7 @@
 ﻿export const dynamic = "force-dynamic";
 
 import prisma from "@/lib/db";
-
+import { validateShipping } from "@/lib/product-builder/validateShipping";
 console.log("🔥 API INITIALIZED /api/products/from-template");
 
 export async function POST(req) {
@@ -138,6 +138,29 @@ export async function POST(req) {
             !Array.isArray(configuration)
           ? configuration
           : {};
+
+    // -------------------------------------------------------
+    // SHIPPING VALIDATION
+    // -------------------------------------------------------
+
+    const shippingValidation = validateShipping(
+      resolvedDefaultOptions.shipping,
+    );
+
+    if (!shippingValidation.valid) {
+      return Response.json(
+        {
+          error: shippingValidation.error,
+        },
+        {
+          status: 400,
+        },
+      );
+    }
+
+    if (shippingValidation.config) {
+      resolvedDefaultOptions.shipping = shippingValidation.config;
+    }
 
     // -------------------------------------------------------
     // SOCIAL VINYL VALIDATION

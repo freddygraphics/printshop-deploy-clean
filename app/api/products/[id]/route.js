@@ -1,7 +1,7 @@
 ﻿export const dynamic = "force-dynamic";
 
 import prisma from "../../../../lib/db";
-
+import { validateShipping } from "@/lib/product-builder/validateShipping";
 // -------------------------------------------------------
 // HELPERS
 // -------------------------------------------------------
@@ -201,7 +201,39 @@ export async function PUT(req, { params }) {
     // CONFIGURATION
     // ---------------------------------------------
 
-    const configuration = body.configuration ?? body.defaultOptions ?? {};
+    // ---------------------------------------------
+    // CONFIGURATION
+    // ---------------------------------------------
+
+    const configuration =
+      body.configuration ??
+      body.defaultOptions ??
+      currentProduct.defaultOptions ??
+      {};
+
+    if (typeof configuration !== "object" || Array.isArray(configuration)) {
+      return Response.json(
+        { error: "Invalid product configuration." },
+        { status: 400 },
+      );
+    }
+
+    // ---------------------------------------------
+    // SHIPPING VALIDATION
+    // ---------------------------------------------
+
+    const shippingValidation = validateShipping(configuration.shipping);
+
+    if (!shippingValidation.valid) {
+      return Response.json(
+        { error: shippingValidation.error },
+        { status: 400 },
+      );
+    }
+
+    if (shippingValidation.config) {
+      configuration.shipping = shippingValidation.config;
+    }
 
     // ---------------------------------------------
     // IMAGES
@@ -340,6 +372,41 @@ export async function PATCH(req, { params }) {
     const data = {
       ...body,
     };
+
+    // ---------------------------------------------
+    // SHIPPING VALIDATION
+    // ---------------------------------------------
+
+    if (Object.prototype.hasOwnProperty.call(body, "defaultOptions")) {
+      const configuration = body.defaultOptions;
+
+      if (
+        !configuration ||
+        typeof configuration !== "object" ||
+        Array.isArray(configuration)
+      ) {
+        return Response.json(
+          { error: "Invalid product configuration." },
+          { status: 400 },
+        );
+      }
+
+      const shippingValidation = validateShipping(configuration.shipping);
+
+      if (!shippingValidation.valid) {
+        return Response.json(
+          { error: shippingValidation.error },
+          { status: 400 },
+        );
+      }
+
+      data.defaultOptions = {
+        ...configuration,
+        ...(shippingValidation.config
+          ? { shipping: shippingValidation.config }
+          : {}),
+      };
+    }
 
     // Si PATCH cambia el nombre, actualizar slug
     if (body.name && body.name.trim() !== currentProduct.name.trim()) {

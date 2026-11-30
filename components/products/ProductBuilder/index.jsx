@@ -13,7 +13,7 @@ import { defaultSections } from "./sections";
 import SectionRenderer from "./SectionRenderer";
 import BuilderToolbar from "./BuilderToolbar";
 import YardSignProduct from "./YardSignProduct";
-
+import ShippingSettings, { DEFAULT_SHIPPING_CONFIG } from "./ShippingSettings";
 const DEFAULT_VINYL_COLORS = [
   { name: "White", value: "#FFFFFF" },
   { name: "Black", value: "#231F20" },
@@ -173,6 +173,10 @@ export default function ProductBuilder({
           ...(configuration.socialVinyl || {}),
         }
       : null,
+    shipping: {
+      ...DEFAULT_SHIPPING_CONFIG,
+      ...(configuration.shipping || {}),
+    },
     inventory: configuration.inventory || {},
     supplier: configuration.supplier || {},
     metadata: configuration.metadata || {},
@@ -261,6 +265,10 @@ export default function ProductBuilder({
             ...(nextConfiguration.socialVinyl || {}),
           }
         : null,
+      shipping: {
+        ...DEFAULT_SHIPPING_CONFIG,
+        ...(nextConfiguration.shipping || {}),
+      },
       inventory: nextConfiguration.inventory || {},
       supplier: nextConfiguration.supplier || {},
       metadata: nextConfiguration.metadata || {},
@@ -400,7 +408,9 @@ export default function ProductBuilder({
           )}
         </>
       )}
+      {/* SHIPPING SETTINGS */}
 
+      <ShippingSettings product={product} update={update} />
       <SaveBar
         mode={mode}
         product={product}
@@ -432,6 +442,7 @@ export default function ProductBuilder({
                   }
                 : {}),
 
+              shipping: product.shipping,
               inventory: product.inventory,
               supplier: product.supplier,
               measurements: product.measurements,

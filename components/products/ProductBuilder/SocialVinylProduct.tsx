@@ -13,6 +13,12 @@ const AVAILABLE_FONTS = [
   "Balloon",
   "Britain",
   "Times",
+  "Vampire Wars",
+  "American Captain",
+  "Brunson",
+  "Coolvetica",
+  "Dragon Slayer",
+  "Komika Axis",
 ];
 
 const AVAILABLE_NETWORKS = [
@@ -55,7 +61,11 @@ type VinylColor = {
   name: string;
   value: string;
 };
-
+type QuantityDiscount = {
+  enabled: boolean;
+  minQuantity: number;
+  percentage: number;
+};
 type SocialVinylConfig = {
   enabled: boolean;
   previewType: string;
@@ -68,6 +78,7 @@ type SocialVinylConfig = {
   availableIconStyles: string[];
   colors: VinylColor[];
   widthPricing: WidthPrice[];
+  quantityDiscount: QuantityDiscount;
 };
 
 type Props = {
@@ -84,6 +95,11 @@ export const DEFAULT_CONFIG: SocialVinylConfig = {
   maxWidth: 15,
   defaultWidth: 10,
   placeholder: "@yourusername",
+  quantityDiscount: {
+    enabled: false,
+    minQuantity: 2,
+    percentage: 15,
+  },
   availableFonts: AVAILABLE_FONTS,
   availableNetworks: AVAILABLE_NETWORKS,
   availableIconStyles: AVAILABLE_ICON_STYLES.map((style) => style.id),
@@ -492,7 +508,92 @@ export default function SocialVinylProduct({ product, update }: Props) {
           </div>
         )}
       </div>
+      {/* QUANTITY DISCOUNT */}
 
+      <div className="mb-8 border-t border-gray-200 pt-6">
+        <h3 className="text-sm font-semibold text-gray-900">
+          Quantity Discount
+        </h3>
+
+        <p className="mt-1 mb-4 text-xs text-gray-500">
+          Offer a percentage discount when customers purchase multiple units.
+        </p>
+
+        <label className="mb-4 flex items-center gap-3 text-sm font-medium text-gray-700">
+          <input
+            type="checkbox"
+            checked={config.quantityDiscount.enabled}
+            onChange={(event) =>
+              updateConfig({
+                quantityDiscount: {
+                  ...config.quantityDiscount,
+                  enabled: event.target.checked,
+                },
+              })
+            }
+            className="h-4 w-4"
+          />
+          Enable Quantity Discount
+        </label>
+
+        <div className="grid grid-cols-2 gap-4">
+          <div>
+            <label className={LABEL_CLASS}>Minimum Quantity</label>
+
+            <input
+              type="number"
+              min="2"
+              step="1"
+              disabled={!config.quantityDiscount.enabled}
+              value={config.quantityDiscount.minQuantity}
+              onChange={(event) =>
+                updateConfig({
+                  quantityDiscount: {
+                    ...config.quantityDiscount,
+                    minQuantity: Math.max(
+                      2,
+                      Math.floor(Number(event.target.value) || 2),
+                    ),
+                  },
+                })
+              }
+              className={`${INPUT_CLASS} disabled:bg-gray-100`}
+            />
+          </div>
+
+          <div>
+            <label className={LABEL_CLASS}>Discount (%)</label>
+
+            <input
+              type="number"
+              min="0"
+              max="99"
+              step="0.01"
+              disabled={!config.quantityDiscount.enabled}
+              value={config.quantityDiscount.percentage}
+              onChange={(event) =>
+                updateConfig({
+                  quantityDiscount: {
+                    ...config.quantityDiscount,
+                    percentage: Math.min(
+                      99,
+                      Math.max(0, Number(event.target.value) || 0),
+                    ),
+                  },
+                })
+              }
+              className={`${INPUT_CLASS} disabled:bg-gray-100`}
+            />
+          </div>
+        </div>
+
+        {config.quantityDiscount.enabled && (
+          <div className="mt-4 rounded-lg border border-green-200 bg-green-50 p-3 text-sm text-green-700">
+            Buy {config.quantityDiscount.minQuantity} or more units and save{" "}
+            {config.quantityDiscount.percentage}%.
+          </div>
+        )}
+      </div>
       <div className="grid gap-8 lg:grid-cols-2">
         {/* SOCIAL NETWORKS */}
 
