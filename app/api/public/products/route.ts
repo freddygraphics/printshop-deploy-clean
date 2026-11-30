@@ -56,7 +56,7 @@ export async function GET(request) {
       },
 
       orderBy: {
-        name: "asc",
+        id: "desc",
       },
 
       select: {

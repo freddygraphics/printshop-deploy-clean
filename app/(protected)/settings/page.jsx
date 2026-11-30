@@ -1,6 +1,7 @@
 import Link from "next/link";
 import {
   Boxes,
+  Tags,
   CreditCard,
   Package,
   Shirt,
@@ -19,6 +20,12 @@ const cards = [
     href: "/settings/products",
     description: "Create, edit and manage your products.",
     icon: ShoppingBag,
+  },
+  {
+    title: "Product Categories",
+    href: "/settings/product-categories",
+    description: "Create, edit and manage product categories.",
+    icon: Tags,
   },
   {
     title: "Product Option Library",

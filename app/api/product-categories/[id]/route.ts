@@ -6,10 +6,11 @@ import prisma from "@/lib/db";
 // ==========================================
 export async function PATCH(
   req: Request,
-  { params }: { params: { id: string } },
+  { params }: { params: Promise<{ id: string }> },
 ) {
   try {
-    const id = Number(params.id);
+    const { id: categoryId } = await params;
+    const id = Number(categoryId);
 
     if (!Number.isInteger(id) || id <= 0) {
       return NextResponse.json(
