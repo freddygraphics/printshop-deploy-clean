@@ -37,6 +37,17 @@ type SocialVinylCustomization = {
   height: number;
 };
 
+type VinylLetteringCustomization = {
+  type: "vinyl-lettering";
+  text: string;
+  secondLine?: string | null;
+  secondLinePrice?: number;
+  font: string;
+  color: string;
+  width: number;
+  height: number;
+};
+
 type WebsiteOrderItem = {
   productId: number;
   productName: string;
@@ -53,7 +64,10 @@ type WebsiteOrderItem = {
     priceType: string;
   }>;
 
-  customization?: TruckLetteringCustomization | SocialVinylCustomization;
+  customization?:
+    | TruckLetteringCustomization
+    | SocialVinylCustomization
+    | VinylLetteringCustomization;
 };
 
 type WebsiteOrderPayload = {
@@ -276,8 +290,68 @@ export async function POST(request: Request) {
             : "";
 
         const customizationHtml =
-          item.customization?.type === "social-vinyl"
+          item.customization?.type === "vinyl-lettering"
             ? `
+      <div style="
+        margin-top:12px;
+        padding:12px;
+        background:#f8fafc;
+        border:1px solid #e5e7eb;
+      ">
+
+        <div style="
+          margin-bottom:12px;
+          font-size:13px;
+          font-weight:700;
+          color:#1D2959;
+        ">
+          CUSTOM VINYL LETTERING DETAILS
+        </div>
+
+        <div style="margin-top:8px;color:#555;">
+          <strong>Line 1:</strong>
+          ${escapeHtml(item.customization.text)}
+        </div>
+
+        ${
+          item.customization.secondLine
+            ? `
+              <div style="margin-top:8px;color:#555;">
+                <strong>Line 2:</strong>
+                ${escapeHtml(item.customization.secondLine)}
+              </div>
+
+              <div style="margin-top:8px;color:#555;">
+                <strong>Second Line Price:</strong>
+                $${Number(item.customization.secondLinePrice ?? 0).toFixed(
+                  2,
+                )} per unit
+              </div>
+            `
+            : ""
+        }
+
+        <div style="margin-top:8px;color:#555;">
+          <strong>Font:</strong>
+          ${escapeHtml(item.customization.font)}
+        </div>
+
+        <div style="margin-top:8px;color:#555;">
+          <strong>Vinyl Color:</strong>
+          ${escapeHtml(item.customization.color)}
+        </div>
+
+        <div style="margin-top:8px;color:#555;">
+          <strong>Finished Dimensions:</strong>
+          ${Number(item.customization.width).toFixed(2)}" W
+          ×
+          ${Number(item.customization.height).toFixed(2)}" H
+        </div>
+
+      </div>
+    `
+            : item.customization?.type === "social-vinyl"
+              ? `
       <div style="
         margin-top:12px;
         padding:12px;
@@ -334,8 +408,8 @@ export async function POST(request: Request) {
 
       </div>
     `
-            : item.customization?.type === "truck-lettering"
-              ? `
+              : item.customization?.type === "truck-lettering"
+                ? `
     <div
       style="
         margin-top:12px;
@@ -409,7 +483,7 @@ export async function POST(request: Request) {
       }
     </div>
   `
-              : "";
+                : "";
         return `
       <div style="padding:16px 0;border-bottom:1px solid #e5e7eb;">
         <div style="font-size:16px;font-weight:700;color:#1D2959;">

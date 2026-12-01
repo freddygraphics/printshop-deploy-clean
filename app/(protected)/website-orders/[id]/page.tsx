@@ -45,6 +45,16 @@ type SocialVinylCustomization = {
   width: number;
   height: number;
 };
+type VinylLetteringCustomization = {
+  type: "vinyl-lettering";
+  text: string;
+  secondLine?: string | null;
+  secondLinePrice?: number;
+  font: string;
+  color: string;
+  width: number;
+  height: number;
+};
 
 type OrderItem = {
   productId?: number;
@@ -62,7 +72,10 @@ type OrderItem = {
     priceType?: string;
   }>;
 
-  customization?: TruckLetteringCustomization | SocialVinylCustomization;
+  customization?:
+    | TruckLetteringCustomization
+    | SocialVinylCustomization
+    | VinylLetteringCustomization;
 };
 
 type WebsiteOrder = {
@@ -535,6 +548,160 @@ export default function WebsiteOrderDetailPage() {
                                 </span>
                               </div>
                             ))}
+                          </div>
+                        )}
+
+                        {/* VINYL LETTERING CUSTOMIZATION */}
+
+                        {item.customization?.type === "vinyl-lettering" && (
+                          <div className="mt-4 rounded-lg border border-blue-100 bg-blue-50/50 p-4">
+                            <p className="mb-3 text-xs font-bold uppercase tracking-wide text-[#1D2959]">
+                              Vinyl Lettering Customization
+                            </p>
+
+                            {/* TEXT PREVIEW */}
+
+                            <div
+                              className="space-y-2 rounded-lg px-4 py-8 text-center"
+                              style={{
+                                backgroundColor: [
+                                  "#000000",
+                                  "#231F20",
+                                ].includes(
+                                  item.customization.color.toUpperCase(),
+                                )
+                                  ? "#e5e7eb"
+                                  : "#374151",
+                              }}
+                            >
+                              <p
+                                className="break-all text-xl font-bold sm:text-3xl"
+                                style={{
+                                  color: item.customization.color,
+                                  fontFamily: item.customization.font,
+                                }}
+                              >
+                                {item.customization.text}
+                              </p>
+
+                              {item.customization.secondLine && (
+                                <p
+                                  className="break-all text-xl font-bold sm:text-3xl"
+                                  style={{
+                                    color: item.customization.color,
+                                    fontFamily: item.customization.font,
+                                  }}
+                                >
+                                  {item.customization.secondLine}
+                                </p>
+                              )}
+                            </div>
+
+                            {/* CONFIGURATION DETAILS */}
+
+                            <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                              {/* FIRST LINE */}
+
+                              <div className="rounded-md border border-gray-200 bg-white px-3 py-2 sm:col-span-2">
+                                <p className="text-xs font-medium text-gray-500">
+                                  Line 1
+                                </p>
+
+                                <p className="mt-1 break-all text-sm font-semibold text-gray-900">
+                                  {item.customization.text}
+                                </p>
+                              </div>
+
+                              {/* SECOND LINE */}
+
+                              {item.customization.secondLine && (
+                                <>
+                                  <div className="rounded-md border border-gray-200 bg-white px-3 py-2 sm:col-span-2">
+                                    <p className="text-xs font-medium text-gray-500">
+                                      Line 2
+                                    </p>
+
+                                    <p className="mt-1 break-all text-sm font-semibold text-gray-900">
+                                      {item.customization.secondLine}
+                                    </p>
+                                  </div>
+
+                                  <div className="rounded-md border border-green-200 bg-green-50 px-3 py-2 sm:col-span-2">
+                                    <p className="text-xs font-medium text-green-700">
+                                      Second Line Price (per unit)
+                                    </p>
+
+                                    <p className="mt-1 text-sm font-semibold text-green-800">
+                                      {item.customization.secondLinePrice !=
+                                      null
+                                        ? `+$${Number(
+                                            item.customization.secondLinePrice,
+                                          ).toFixed(2)}`
+                                        : "—"}
+                                    </p>
+                                  </div>
+                                </>
+                              )}
+
+                              {/* FONT */}
+
+                              <div className="rounded-md border border-gray-200 bg-white px-3 py-2">
+                                <p className="text-xs font-medium text-gray-500">
+                                  Font
+                                </p>
+
+                                <p className="mt-1 text-sm font-semibold text-gray-900">
+                                  {item.customization.font}
+                                </p>
+                              </div>
+
+                              {/* VINYL COLOR */}
+
+                              <div className="rounded-md border border-gray-200 bg-white px-3 py-2">
+                                <p className="text-xs font-medium text-gray-500">
+                                  Vinyl Color
+                                </p>
+
+                                <div className="mt-1 flex items-center gap-2">
+                                  <span
+                                    className="h-5 w-5 shrink-0 rounded-full border border-gray-300"
+                                    style={{
+                                      backgroundColor: item.customization.color,
+                                    }}
+                                  />
+
+                                  <span className="text-sm font-semibold text-gray-900">
+                                    {item.customization.color}
+                                  </span>
+                                </div>
+                              </div>
+
+                              {/* FINISHED WIDTH */}
+
+                              <div className="rounded-md border border-gray-200 bg-white px-3 py-2">
+                                <p className="text-xs font-medium text-gray-500">
+                                  Finished Width
+                                </p>
+
+                                <p className="mt-1 text-lg font-semibold text-[#1D2959]">
+                                  {Number(item.customization.width).toFixed(2)}
+                                  &quot;
+                                </p>
+                              </div>
+
+                              {/* FINISHED HEIGHT */}
+
+                              <div className="rounded-md border border-gray-200 bg-white px-3 py-2">
+                                <p className="text-xs font-medium text-gray-500">
+                                  Finished Height
+                                </p>
+
+                                <p className="mt-1 text-lg font-semibold text-[#1D2959]">
+                                  {Number(item.customization.height).toFixed(2)}
+                                  &quot;
+                                </p>
+                              </div>
+                            </div>
                           </div>
                         )}
                         {/* SOCIAL VINYL CUSTOMIZATION */}

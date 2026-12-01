@@ -8,6 +8,9 @@ import TruckLetteringProduct from "./TruckLetteringProduct";
 import SocialVinylProduct, {
   DEFAULT_CONFIG as DEFAULT_SOCIAL_VINYL_CONFIG,
 } from "./SocialVinylProduct";
+import VinylLetteringProduct, {
+  DEFAULT_CONFIG as DEFAULT_VINYL_LETTERING_CONFIG,
+} from "./VinylLetteringProduct";
 import SaveBar from "./SaveBar";
 import { defaultSections } from "./sections";
 import SectionRenderer from "./SectionRenderer";
@@ -72,6 +75,12 @@ export default function ProductBuilder({
     normalizedProductType === "truck-lettering" ||
     normalizedCategory === "truck-lettering" ||
     normalizedTemplateType === "truck-lettering";
+
+  const isVinylLettering =
+    normalizedProductType === "vinyl-lettering" ||
+    normalizedCategory === "vinyl-lettering" ||
+    normalizedTemplateType === "vinyl-lettering" ||
+    configuration.vinylLettering?.previewType === "vinyl-lettering";
 
   const isSocialVinyl =
     normalizedProductType === "social-vinyl" ||
@@ -173,6 +182,12 @@ export default function ProductBuilder({
           ...(configuration.socialVinyl || {}),
         }
       : null,
+    vinylLettering: isVinylLettering
+      ? {
+          ...DEFAULT_VINYL_LETTERING_CONFIG,
+          ...(configuration.vinylLettering || {}),
+        }
+      : null,
     shipping: {
       ...DEFAULT_SHIPPING_CONFIG,
       ...(configuration.shipping || {}),
@@ -265,6 +280,12 @@ export default function ProductBuilder({
             ...(nextConfiguration.socialVinyl || {}),
           }
         : null,
+      vinylLettering: isVinylLettering
+        ? {
+            ...DEFAULT_VINYL_LETTERING_CONFIG,
+            ...(nextConfiguration.vinylLettering || {}),
+          }
+        : null,
       shipping: {
         ...DEFAULT_SHIPPING_CONFIG,
         ...(nextConfiguration.shipping || {}),
@@ -291,7 +312,7 @@ export default function ProductBuilder({
         },
       },
     }));
-  }, [existingData, isYardSign, isTruckLettering, isSocialVinyl]);
+  }, [existingData, isYardSign, isTruckLettering, isSocialVinyl, isVinylLettering]);
 
   // ============================
   // SECTIONS
@@ -367,7 +388,11 @@ export default function ProductBuilder({
             <SocialVinylProduct product={product} update={update} />
           )}
 
-          {sections.pricing && !isSocialVinyl && (
+          {isVinylLettering && (
+            <VinylLetteringProduct product={product} update={update} />
+          )}
+
+          {sections.pricing && !isSocialVinyl && !isVinylLettering && (
             <SectionRenderer
               section="pricing"
               product={product}
@@ -375,7 +400,7 @@ export default function ProductBuilder({
             />
           )}
 
-          {sections.options && !isSocialVinyl && (
+          {sections.options && !isSocialVinyl && !isVinylLettering && (
             <SectionRenderer
               section="options"
               product={product}
@@ -383,7 +408,7 @@ export default function ProductBuilder({
             />
           )}
 
-          {sections.measurements && !isSocialVinyl && (
+          {sections.measurements && !isSocialVinyl && !isVinylLettering && (
             <SectionRenderer
               section="measurements"
               product={product}
@@ -439,6 +464,12 @@ export default function ProductBuilder({
               ...(isSocialVinyl
                 ? {
                     socialVinyl: product.socialVinyl,
+                  }
+                : {}),
+
+              ...(isVinylLettering
+                ? {
+                    vinylLettering: product.vinylLettering,
                   }
                 : {}),
 

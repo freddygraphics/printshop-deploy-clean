@@ -286,6 +286,184 @@ export async function POST(req) {
         widthPricing: sortedPricing,
       };
     }
+
+    // -------------------------------------------------------
+    // VINYL LETTERING VALIDATION
+    // -------------------------------------------------------
+
+    if (
+      normalizedTemplateType === "vinyl-lettering" ||
+      normalizedCategory === "vinyl-lettering"
+    ) {
+      const config = resolvedDefaultOptions.vinylLettering;
+
+      const invalid = (error) => Response.json({ error }, { status: 400 });
+
+      if (!config || config.previewType !== "vinyl-lettering") {
+        return invalid("Vinyl Lettering configuration is required.");
+      }
+
+      const isValidWidth = (value) =>
+        typeof value === "number" &&
+        Number.isFinite(value) &&
+        value > 0 &&
+        Math.abs(value * 100 - Math.round(value * 100)) < 0.000001;
+
+      const minWidth = config.minWidth;
+      const maxWidth = config.maxWidth;
+      const defaultWidth = config.defaultWidth;
+
+      if (
+        !isValidWidth(minWidth) ||
+        !isValidWidth(maxWidth) ||
+        !isValidWidth(defaultWidth) ||
+        maxWidth < minWidth ||
+        defaultWidth < minWidth ||
+        defaultWidth > maxWidth
+      ) {
+        return invalid("Invalid Vinyl Lettering dimensions.");
+      }
+
+      // WIDTH PRICING
+
+      const widthPricing = config.widthPricing;
+
+      if (!Array.isArray(widthPricing) || widthPricing.length === 0) {
+        return invalid("Width pricing is required.");
+      }
+
+      const invalidRows = widthPricing.some(
+        (row) =>
+          !row ||
+          !isValidWidth(row.minWidth) ||
+          !isValidWidth(row.maxWidth) ||
+          !Number.isFinite(row.unitPrice) ||
+          row.unitPrice <= 0 ||
+          row.minWidth > row.maxWidth ||
+          row.minWidth < minWidth ||
+          row.maxWidth > maxWidth,
+      );
+
+      if (invalidRows) {
+        return invalid("Invalid Vinyl Lettering pricing ranges.");
+      }
+
+      const sortedPricing = [...widthPricing].sort(
+        (a, b) => a.minWidth - b.minWidth,
+      );
+
+      const toHundredths = (value) => Math.round(value * 100);
+
+      const invalidCoverage = sortedPricing.some((row, index) => {
+        const previous = sortedPricing[index - 1];
+
+        return (
+          (index === 0 &&
+            toHundredths(row.minWidth) !== toHundredths(minWidth)) ||
+          (previous &&
+            toHundredths(row.minWidth) !==
+              toHundredths(previous.maxWidth) + 1) ||
+          (index === sortedPricing.length - 1 &&
+            toHundredths(row.maxWidth) !== toHundredths(maxWidth))
+        );
+      });
+
+      if (invalidCoverage) {
+        return invalid(
+          "Pricing ranges must cover all widths without gaps or overlaps.",
+        );
+      }
+
+      // FONTS
+
+      if (
+        !Array.isArray(config.availableFonts) ||
+        config.availableFonts.length === 0 ||
+        config.availableFonts.some(
+          (font) => typeof font !== "string" || !font.trim(),
+        )
+      ) {
+        return invalid("Select at least one valid font.");
+      }
+
+      // VINYL COLORS
+
+      if (
+        !Array.isArray(config.colors) ||
+        config.colors.length === 0 ||
+        config.colors.some(
+          (color) =>
+            !color ||
+            typeof color.name !== "string" ||
+            !color.name.trim() ||
+            typeof color.value !== "string" ||
+            !/^#[0-9a-fA-F]{6}$/.test(color.value),
+        )
+      ) {
+        return invalid("Select at least one valid vinyl color.");
+      }
+
+      // SECOND LINE
+
+      const secondLineEnabled = config.secondLineEnabled ?? true;
+      const secondLinePrice = config.secondLinePrice ?? 10;
+      const secondLinePlaceholder =
+        config.secondLinePlaceholder ?? "Your second line";
+
+      if (typeof secondLineEnabled !== "boolean") {
+        return invalid("Invalid second line setting.");
+      }
+
+      if (
+        typeof secondLinePrice !== "number" ||
+        !Number.isFinite(secondLinePrice) ||
+        secondLinePrice < 0 ||
+        Math.abs(secondLinePrice * 100 - Math.round(secondLinePrice * 100)) >
+          0.000001
+      ) {
+        return invalid("Invalid second line price.");
+      }
+
+      if (typeof secondLinePlaceholder !== "string") {
+        return invalid("Invalid second line placeholder.");
+      }
+
+      // QUANTITY DISCOUNT
+
+      const quantityDiscount = config.quantityDiscount ?? {
+        enabled: false,
+        minQuantity: 2,
+        percentage: 15,
+      };
+
+      if (typeof quantityDiscount.enabled !== "boolean") {
+        return invalid("Invalid quantity discount setting.");
+      }
+
+      if (quantityDiscount.enabled) {
+        if (
+          !Number.isSafeInteger(quantityDiscount.minQuantity) ||
+          quantityDiscount.minQuantity < 2 ||
+          !Number.isFinite(quantityDiscount.percentage) ||
+          quantityDiscount.percentage <= 0 ||
+          quantityDiscount.percentage > 99
+        ) {
+          return invalid("Invalid quantity discount.");
+        }
+      }
+
+      // SAVE VINYL LETTERING CONFIGURATION
+
+      resolvedDefaultOptions.vinylLettering = {
+        ...config,
+        previewType: "vinyl-lettering",
+        widthPricing: sortedPricing,
+        secondLineEnabled,
+        secondLinePrice,
+        secondLinePlaceholder,
+        quantityDiscount,
+      };
+    }
     // -------------------------------------------------------
     // CUSTOM FIELDS
     // -------------------------------------------------------
