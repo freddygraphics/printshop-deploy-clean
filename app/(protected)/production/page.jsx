@@ -267,7 +267,11 @@ export default function ProductionBoardPage() {
               setSelectedJob(null);
 
               try {
-                const res = await fetch("/api/jobs", {
+                const url = search.trim()
+                  ? `/api/jobs/search?q=${encodeURIComponent(search)}`
+                  : "/api/jobs";
+
+                const res = await fetch(url, {
                   cache: "no-store",
                 });
 

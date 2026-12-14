@@ -12,7 +12,7 @@ export async function GET(req) {
   }
 
   const numericQuery = /^\d+$/.test(q);
-  const websiteMatch = q.match(/^#?FG(\d+)$/i);
+  const websiteMatch = q.match(/^#?FG-?(\d+)$/i);
 
   const filters = [
     {
@@ -64,12 +64,17 @@ export async function GET(req) {
     where: {
       OR: filters,
     },
-
     include: {
       client: true,
       invoice: {
         include: {
           invoiceItems: true,
+        },
+      },
+      websiteOrder: {
+        select: {
+          workflow: true,
+          customFields: true,
         },
       },
       items: true,
