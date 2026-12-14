@@ -1,0 +1,27 @@
+BEGIN;
+
+ALTER TABLE "Job"
+DROP CONSTRAINT "Job_invoiceId_fkey";
+
+ALTER TABLE "Job"
+ADD COLUMN "websiteOrderId" INTEGER,
+ALTER COLUMN "invoiceId" DROP NOT NULL;
+
+CREATE UNIQUE INDEX "Job_websiteOrderId_key"
+ON "Job"("websiteOrderId");
+
+ALTER TABLE "Job"
+ADD CONSTRAINT "Job_invoiceId_fkey"
+FOREIGN KEY ("invoiceId")
+REFERENCES "Invoice"("id")
+ON DELETE SET NULL
+ON UPDATE CASCADE;
+
+ALTER TABLE "Job"
+ADD CONSTRAINT "Job_websiteOrderId_fkey"
+FOREIGN KEY ("websiteOrderId")
+REFERENCES "Order"("id")
+ON DELETE SET NULL
+ON UPDATE CASCADE;
+
+COMMIT;

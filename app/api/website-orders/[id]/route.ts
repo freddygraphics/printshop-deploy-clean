@@ -95,7 +95,29 @@ export async function PATCH(
       );
     }
 
-    const updateData: any = {};
+    const productionJob = await prisma.job.findUnique({
+  where: { websiteOrderId: orderId },
+  select: { id: true, archived: true },
+});
+
+if (
+  productionJob &&
+  !productionJob.archived &&
+  (
+    body.status !== undefined ||
+    body.trackingNumber !== undefined ||
+    body.trackingUrl !== undefined
+  )
+) {
+  return NextResponse.json(
+    {
+      error: "Manage status and shipping from the Production Board.",
+    },
+    { status: 409 },
+  );
+}
+
+const updateData: any = {};
     /*
   SHIPPING TRACKING
 */

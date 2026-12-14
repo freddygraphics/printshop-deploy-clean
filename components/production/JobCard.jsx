@@ -1,9 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { Calendar, User2 } from "lucide-react";
+import { Calendar, User2, Store, Truck } from "lucide-react";
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
+import { formatOrderNumber } from "@/lib/order-number";
 const STATUS_ACCENT = {
   Pending: "border-t-gray-300",
   Design: "border-t-blue-500",
@@ -30,7 +31,11 @@ export default function JobCard({ job, onOpen, isOverlay = false }) {
     transition,
     isDragging,
   } = useSortable({ id: job.id });
+  const isWebsiteOrder = Boolean(job.websiteOrderId);
 
+  const items = isWebsiteOrder
+    ? job.items || []
+    : job.invoice?.invoiceItems || [];
   const imageFile =
     job.files?.find((f) => f.isDefault) ||
     job.files?.find((f) => f.type?.startsWith("image/"));
@@ -71,14 +76,32 @@ export default function JobCard({ job, onOpen, isOverlay = false }) {
         <div className="flex items-start justify-between gap-2">
           <div>
             {/* ORDER NUMBER */}
-            <div className="text-xl font-semibold text-blue-600">
-              Order #{job.jobNumber}
+            <div className="flex items-center flex-wrap gap-2">
+              <div className="text-xl font-semibold text-blue-600">
+                Order #{job.jobNumber}
+              </div>
+
+              {isWebsiteOrder && (
+                <span className="rounded-md bg-indigo-50 border border-indigo-200 px-2 py-1 text-xs font-semibold text-indigo-700">
+                  ONLINE
+                </span>
+              )}
             </div>
 
             <div className="text-sm text-gray-900 mt-2">
-              {job.invoice ? (
+              {isWebsiteOrder ? (
+                <Link
+                  href={`/website-orders/${job.websiteOrderId}`}
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onClick={(e) => e.stopPropagation()}
+                  className="font-medium text-blue-600 hover:underline"
+                >
+                  Website Order #{formatOrderNumber(job.websiteOrderId)}
+                </Link>
+              ) : job.invoice ? (
                 <Link
                   href={`/invoices/${job.invoice.id}`}
+                  onPointerDown={(e) => e.stopPropagation()}
                   onClick={(e) => e.stopPropagation()}
                   className="text-sm text-gray-900"
                 >
@@ -99,6 +122,38 @@ export default function JobCard({ job, onOpen, isOverlay = false }) {
           {job.client?.name || "No client"}
         </div>
 
+        {isWebsiteOrder && items.length > 0 && (
+          <div className="mt-3 border-t pt-3 space-y-1">
+            {items.map((item, index) => (
+              <div
+                key={item.id || index}
+                className="flex items-start justify-between gap-2 text-sm"
+              >
+                <span className="font-medium text-gray-800">{item.name}</span>
+
+                <span className="shrink-0 text-gray-500">Qty: {item.qty}</span>
+              </div>
+            ))}
+          </div>
+        )}
+        {/* FULFILLMENT METHOD */}
+        <div className="mt-3 flex items-center">
+          {job.fulfillmentMethod === "pickup" ? (
+            <span className="inline-flex items-center gap-1.5 rounded-md bg-green-50 border border-green-200 px-2 py-1 text-xs font-medium text-green-700">
+              <Store className="w-3.5 h-3.5" />
+              Local Pickup
+            </span>
+          ) : job.fulfillmentMethod === "shipping" ? (
+            <span className="inline-flex items-center gap-1.5 rounded-md bg-blue-50 border border-blue-200 px-2 py-1 text-xs font-medium text-blue-700">
+              <Truck className="w-3.5 h-3.5" />
+              Shipping
+            </span>
+          ) : (
+            <span className="inline-flex items-center rounded-md bg-gray-100 px-2 py-1 text-xs text-gray-500">
+              Not Selected
+            </span>
+          )}
+        </div>
         <div className="mt-3 flex items-center gap-4 text-xs text-gray-600">
           <span className="flex items-center gap-1">
             <Calendar className="w-3.5 h-3.5" />

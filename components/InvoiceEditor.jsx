@@ -635,9 +635,12 @@ export default function InvoiceEditor({ mode = "edit", invoiceId = null }) {
     }
   };
   const handleToggleItemExpanded = useCallback((index) => {
-    setItems((previousItems) =>
-      toggleDocumentItemExpanded(previousItems, index),
-    );
+    const previousItems = itemsRef.current;
+
+    const nextItems = toggleDocumentItemExpanded(previousItems, index);
+
+    itemsRef.current = nextItems;
+    setItems(nextItems);
   }, []);
 
   const handleRemoveDiscount = async () => {

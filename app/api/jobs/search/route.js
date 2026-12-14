@@ -5,57 +5,74 @@ export const dynamic = "force-dynamic";
 
 export async function GET(req) {
   const { searchParams } = new URL(req.url);
-
-  const q = searchParams.get("q") || "";
+  const q = (searchParams.get("q") || "").trim();
 
   if (!q) {
     return NextResponse.json([]);
   }
 
+  const numericQuery = /^\d+$/.test(q);
+  const websiteMatch = q.match(/^#?FG(\d+)$/i);
+
+  const filters = [
+    {
+      client: {
+        name: {
+          contains: q,
+          mode: "insensitive",
+        },
+      },
+    },
+    {
+      client: {
+        company: {
+          contains: q,
+          mode: "insensitive",
+        },
+      },
+    },
+    {
+      items: {
+        some: {
+          name: {
+            contains: q,
+            mode: "insensitive",
+          },
+        },
+      },
+    },
+  ];
+
+  if (numericQuery) {
+    filters.push(
+      { jobNumber: Number(q) },
+      {
+        invoice: {
+          invoiceNumber: Number(q),
+        },
+      },
+    );
+  }
+
+  if (websiteMatch) {
+    filters.push({
+      websiteOrderId: Number(websiteMatch[1]),
+    });
+  }
+
   const jobs = await prisma.job.findMany({
     where: {
-      OR: [
-        // Job Number
-        !isNaN(Number(q))
-          ? {
-              jobNumber: Number(q),
-            }
-          : {},
-
-        // Invoice Number
-        !isNaN(Number(q))
-          ? {
-              invoice: {
-                invoiceNumber: Number(q),
-              },
-            }
-          : {},
-
-        // Customer Name
-        {
-          client: {
-            name: {
-              contains: q,
-              mode: "insensitive",
-            },
-          },
-        },
-
-        // Business Name
-        {
-          client: {
-            company: {
-              contains: q,
-              mode: "insensitive",
-            },
-          },
-        },
-      ],
+      OR: filters,
     },
 
     include: {
       client: true,
-      invoice: true,
+      invoice: {
+        include: {
+          invoiceItems: true,
+        },
+      },
+      items: true,
       files: true,
     },
 

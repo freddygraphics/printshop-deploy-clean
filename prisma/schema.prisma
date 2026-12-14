@@ -314,25 +314,26 @@ model InvoiceItem {
 }
 
 model Order {
-  id           Int       @id @default(autoincrement())
-  tenantId     Int?
-  productId    Int?
-  clientId     Int?
-  invoiceId    Int?
-  status       String    @default("Design")
-  workflow     Json?
-  customFields Json?
-  priority     String?   @default("Normal")
-  assignedTo   String?
-  notes        String?
-  startDate    DateTime?
-  dueDate      DateTime?
-  completedAt  DateTime?
-  createdAt    DateTime  @default(now())
-  updatedAt    DateTime  @updatedAt
-  client       Client?   @relation(fields: [clientId], references: [id])
-  invoice      Invoice?  @relation(fields: [invoiceId], references: [id])
-  product      Product?  @relation(fields: [productId], references: [id])
+  id            Int       @id @default(autoincrement())
+  tenantId      Int?
+  productId     Int?
+  clientId      Int?
+  invoiceId     Int?
+  status        String    @default("Design")
+  workflow      Json?
+  customFields  Json?
+  priority      String?   @default("Normal")
+  assignedTo    String?
+  notes         String?
+  startDate     DateTime?
+  dueDate       DateTime?
+  completedAt   DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  client        Client?   @relation(fields: [clientId], references: [id])
+  invoice       Invoice?  @relation(fields: [invoiceId], references: [id])
+  product       Product?  @relation(fields: [productId], references: [id])
+  productionJob Job?
 }
 
 model Note {
@@ -358,15 +359,16 @@ model Job {
   projectManagerId    Int?
   createdAt           DateTime  @default(now())
   updatedAt           DateTime  @updatedAt
-  invoiceId           Int       @unique
+  invoiceId           Int?      @unique
+  websiteOrderId      Int?      @unique
   position            Int       @default(0)
 
   pickupToken String?   @unique
   pickedUpAt  DateTime?
   pickedUpBy  String?
 
-  readyNotifiedAt DateTime?
-
+  readyNotifiedAt    DateTime?
+  pickupConfirmedAt  DateTime?
   // FULFILLMENT
   fulfillmentMethod  String?
   trackingNumber     String?
@@ -378,10 +380,11 @@ model Job {
   archivedAt  DateTime?
   deliveredAt DateTime?
 
-  client  Client    @relation(fields: [clientId], references: [id])
-  invoice Invoice   @relation(fields: [invoiceId], references: [id])
-  files   JobFile[]
-  items   JobItem[]
+  client       Client    @relation(fields: [clientId], references: [id])
+  invoice      Invoice?  @relation(fields: [invoiceId], references: [id])
+  websiteOrder Order?    @relation(fields: [websiteOrderId], references: [id])
+  files        JobFile[]
+  items        JobItem[]
 }
 
 model JobItem {

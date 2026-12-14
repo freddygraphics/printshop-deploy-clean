@@ -5,7 +5,7 @@ export async function middleware(req) {
   const { pathname } = req.nextUrl;
 
   // -----------------------------
-  // 🔓 RUTAS PÚBLICAS
+  // ðŸ”“ RUTAS PÃšBLICAS
   // -----------------------------
   if (
     pathname === "/login" ||
@@ -20,7 +20,7 @@ export async function middleware(req) {
   }
 
   // -----------------------------
-  // 🔐 LEER TOKEN NEXTAUTH
+  // ðŸ” LEER TOKEN NEXTAUTH
   // -----------------------------
   const token = await getToken({
     req,
@@ -29,7 +29,7 @@ export async function middleware(req) {
   });
 
   // -----------------------------
-  // ❌ NO HAY SESIÓN
+  // âŒ NO HAY SESIÃ“N
   // -----------------------------
   if (!token) {
     const loginUrl = new URL("/login", req.url);
@@ -44,6 +44,10 @@ export const config = {
   matcher: [
     "/dashboard/:path*",
     "/jobs/:path*",
+    "/production/:path*",
+    "/website-orders/:path*",
+    "/api/jobs/:path*",
+    "/api/website-orders/:path*",
     "/clients/:path*",
     "/invoices/:path*",
     "/settings/:path*",

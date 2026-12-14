@@ -1,4 +1,4 @@
-﻿import { NextResponse } from "next/server";
+import { NextResponse } from "next/server";
 
 import prisma from "@/lib/db";
 import { auth } from "@/lib/auth";
@@ -25,7 +25,18 @@ export async function GET(req, { params }) {
           pickupToken: token,
         },
         select: {
+          status: true,
           pickedUpAt: true,
+        archived: true,
+        fulfillmentMethod: true,
+        pickupConfirmedAt: true,
+        websiteOrderId: true,
+        websiteOrder: {
+          select: {
+            workflow: true,
+            customFields: true,
+          },
+        },
         },
       });
 
@@ -71,6 +82,16 @@ export async function GET(req, { params }) {
         jobNumber: true,
         status: true,
         pickedUpAt: true,
+        archived: true,
+        fulfillmentMethod: true,
+        pickupConfirmedAt: true,
+        websiteOrderId: true,
+        websiteOrder: {
+          select: {
+            workflow: true,
+            customFields: true,
+          },
+        },
         pickedUpBy: true,
         deliveredAt: true,
 
@@ -109,7 +130,7 @@ export async function GET(req, { params }) {
       staff: true,
       pickedUp: Boolean(job.pickedUpAt),
       job: {
-        ...job,
+        ...job, websiteOrder: undefined,
         invoice: job.invoice
           ? {
               ...job.invoice,
@@ -159,7 +180,17 @@ export async function POST(req, { params }) {
       select: {
         id: true,
         jobNumber: true,
-        pickedUpAt: true,
+        status: true, pickedUpAt: true,
+        archived: true,
+        fulfillmentMethod: true,
+        pickupConfirmedAt: true,
+        websiteOrderId: true,
+        websiteOrder: {
+          select: {
+            workflow: true,
+            customFields: true,
+          },
+        },
 
         invoice: {
           select: {
@@ -191,7 +222,29 @@ export async function POST(req, { params }) {
       );
     }
 
-    if (!job.invoice) {
+    if (job.archived || job.status === "Cancelled") {
+  return NextResponse.json(
+    { error: "JOB_NOT_AVAILABLE" },
+    { status: 409 },
+  );
+}
+
+if (job.websiteOrderId) {
+  if (
+    job.status !== "Ready" ||
+    job.fulfillmentMethod !== "pickup" ||
+    !job.pickupConfirmedAt ||
+    job.websiteOrder?.workflow?.paymentStatus !== "PAID" ||
+    job.websiteOrder?.customFields?.squarePayment?.status !== "COMPLETED"
+  ) {
+    return NextResponse.json(
+      { error: "Website order is not ready for pickup." },
+      { status: 409 },
+    );
+  }
+}
+
+if (!job.invoice && !job.websiteOrderId) {
       return NextResponse.json(
         {
           error: "INVOICE_NOT_FOUND",
@@ -201,7 +254,7 @@ export async function POST(req, { params }) {
       );
     }
 
-    const balance = Number(job.invoice.balance || 0);
+    const balance = Number(job.invoice?.balance || 0);
 
     // ----------------------------------------
     // PAYMENT REQUIRED
@@ -222,7 +275,7 @@ export async function POST(req, { params }) {
 
     const now = new Date();
 
-    const updatedJob = await prisma.job.update({
+    const updatedJob = await prisma.$transaction(async (tx) => { const result = await tx.job.update({
       where: {
         id: job.id,
       },
@@ -237,7 +290,20 @@ export async function POST(req, { params }) {
       },
     });
 
-    console.log(
+    if (job.websiteOrderId) {
+  await tx.order.update({
+    where: { id: job.websiteOrderId },
+    data: {
+      status: "Completed",
+      completedAt: now,
+    },
+  });
+}
+
+return result;
+});
+
+console.log(
       `✅ PICKUP completed for Job #${job.jobNumber} by ${updatedJob.pickedUpBy}`,
     );
 

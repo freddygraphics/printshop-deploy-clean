@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, useRef } from "react";
-import { X, Pencil } from "lucide-react";
+import { X, Pencil, Store, Truck, CheckCircle2, Trash2 } from "lucide-react";
 
 import JobTabs from "./JobTabs";
 import Link from "next/link";
@@ -38,6 +38,7 @@ function getShippingPackages(job) {
 }
 export default function JobModal({ job, onClose }) {
   const [editCustomerOpen, setEditCustomerOpen] = useState(false);
+  const [removingJob, setRemovingJob] = useState(false);
   const [currentCustomer, setCurrentCustomer] = useState(job?.client || null);
   const [showCustomerInfo, setShowCustomerInfo] = useState(false);
   const [files, setFiles] = useState([]);
@@ -56,7 +57,8 @@ export default function JobModal({ job, onClose }) {
   );
 
   const [pickupSaved, setPickupSaved] = useState(
-    job?.fulfillmentMethod === "pickup",
+    job?.fulfillmentMethod === "pickup" &&
+      Boolean(job?.pickupConfirmedAt || job?.readyNotifiedAt),
   );
 
   const [pickupNotified, setPickupNotified] = useState(
@@ -101,7 +103,11 @@ export default function JobModal({ job, onClose }) {
   const sortedFiles = [...files].sort((a, b) =>
     a.isDefault === b.isDefault ? 0 : a.isDefault ? -1 : 1,
   );
-  const items = job.invoice?.invoiceItems || [];
+  const isWebsiteOrder = Boolean(job?.websiteOrderId);
+
+  const items = isWebsiteOrder
+    ? job.items || []
+    : job.invoice?.invoiceItems || [];
   const [activeTab, setActiveTab] = useState("details");
   const [description, setDescription] = useState("");
   const saveTimeout = useRef(null);
@@ -133,7 +139,10 @@ export default function JobModal({ job, onClose }) {
       Boolean(job?.client?.email) && !job?.readyNotifiedAt,
     );
 
-    setPickupSaved(job?.fulfillmentMethod === "pickup");
+    setPickupSaved(
+      job?.fulfillmentMethod === "pickup" &&
+        Boolean(job?.pickupConfirmedAt || job?.readyNotifiedAt),
+    );
 
     setPickupNotified(Boolean(job?.readyNotifiedAt));
     setNotificationMessage("");
@@ -145,7 +154,36 @@ export default function JobModal({ job, onClose }) {
   }, []);
 
   if (!job) return null;
+  async function removeJob() {
+    if (removingJob || !isWebsiteOrder) return;
 
+    const confirmed = window.confirm(
+      "Remove this job from the Production Board?\n\n" +
+        "The website order, payment and files will be preserved.",
+    );
+
+    if (!confirmed) return;
+
+    try {
+      setRemovingJob(true);
+
+      const res = await fetch(`/api/jobs/${job.id}`, {
+        method: "DELETE",
+      });
+
+      const data = await res.json();
+
+      if (!res.ok) {
+        throw new Error(data.error || "Unable to remove job.");
+      }
+
+      onClose();
+    } catch (error) {
+      alert(error.message || "Unable to remove job.");
+    } finally {
+      setRemovingJob(false);
+    }
+  }
   function handleDescriptionChange(value) {
     setDescription(value);
 
@@ -231,22 +269,17 @@ export default function JobModal({ job, onClose }) {
     }
   }
   async function selectFulfillmentMethod(method) {
-    setFulfillmentMethod(method);
-    setNotificationMessage("");
-
-    // Pickup se guarda únicamente al presionar su botón.
-    if (method === "pickup") {
-      setPickupSaved(false);
-      setSendPickupNotification(
-        Boolean(currentCustomer?.email) && !pickupNotified,
-      );
+    if (sendingNotification) return;
+    if (!["pickup", "shipping"].includes(method)) return;
+    if (method === fulfillmentMethod) return;
+    if (pickupSaved || shippingSaved || pickupNotified || shippingNotified)
       return;
-    }
 
     setSendingNotification(true);
+    setNotificationMessage("");
 
     try {
-      const saveRes = await fetch(`/api/jobs/${job.id}`, {
+      const res = await fetch(`/api/jobs/${job.id}`, {
         method: "PATCH",
         headers: {
           "Content-Type": "application/json",
@@ -256,13 +289,19 @@ export default function JobModal({ job, onClose }) {
         }),
       });
 
-      const saveData = await saveRes.json();
+      const data = await res.json();
 
-      if (!saveRes.ok) {
-        throw new Error(saveData.error || "Unable to save fulfillment method.");
+      if (!res.ok) {
+        throw new Error(data.error || "Unable to save fulfillment method.");
       }
 
+      setFulfillmentMethod(method);
       setPickupSaved(false);
+      setShippingSaved(false);
+
+      setSendPickupNotification(
+        Boolean(currentCustomer?.email) && !pickupNotified,
+      );
     } catch (error) {
       setNotificationMessage(
         error.message || "Unable to save fulfillment method.",
@@ -389,7 +428,15 @@ export default function JobModal({ job, onClose }) {
           <div className="px-6 py-4 border-b flex justify-between items-center">
             <div>
               <div className="text-xl text-gray-400 flex items-center gap-2">
-                {job.invoice ? (
+                {isWebsiteOrder ? (
+                  <Link
+                    href={`/website-orders/${job.websiteOrderId}`}
+                    className="bg-blue-600 text-white px-3 py-1.5 rounded-md text-m hover:bg-blue-700 transition"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    Website Order #FG{job.websiteOrderId}
+                  </Link>
+                ) : job.invoice ? (
                   <Link
                     href={`/invoices/${job.invoice.id}`}
                     className="bg-blue-600 text-white px-3 py-1.5 rounded-md text-m hover:bg-blue-700 transition"
@@ -407,9 +454,26 @@ export default function JobModal({ job, onClose }) {
               <div className="flex items-center gap-3"></div>
             </div>
 
-            <button onClick={onClose}>
-              <X className="w-5 h-5 text-gray-400 hover:text-gray-700" />
-            </button>
+            <div className="flex items-center gap-4">
+              {isWebsiteOrder && !job.archived && (
+                <button
+                  type="button"
+                  onClick={removeJob}
+                  disabled={
+                    removingJob || sendingNotification || completingShipping
+                  }
+                  className="flex items-center gap-2 rounded-md border border-red-200 px-3 py-2 text-sm font-medium text-red-600 hover:bg-red-50 disabled:opacity-50"
+                >
+                  <Trash2 size={16} />
+
+                  {removingJob ? "Removing..." : "Remove Job"}
+                </button>
+              )}
+
+              <button onClick={onClose}>
+                <X className="w-5 h-5 text-gray-400 hover:text-gray-700" />
+              </button>
+            </div>
           </div>
 
           {/* BODY */}
@@ -514,7 +578,7 @@ export default function JobModal({ job, onClose }) {
 
                 {items.length === 0 ? (
                   <div className="text-sm text-gray-500 italic">
-                    No products in invoice
+                    No products in order
                   </div>
                 ) : (
                   <div className="border rounded-lg divide-y bg-white">
@@ -586,29 +650,94 @@ export default function JobModal({ job, onClose }) {
                       Approve Proof
                     </button>
                   )}
+                  {/* FULFILLMENT METHOD SELECTOR */}
+                  <div className="mt-6 border-t pt-5">
+                    <h3 className="mb-3 text-sm font-semibold text-gray-700">
+                      Fulfillment Method
+                    </h3>
 
+                    <div className="space-y-2">
+                      {[
+                        {
+                          value: "pickup",
+                          label: "Local Pickup",
+                          description: "Customer picks up the order",
+                          Icon: Store,
+                        },
+                        {
+                          value: "shipping",
+                          label: "Shipping",
+                          description: "Ship to the customer",
+                          Icon: Truck,
+                        },
+                      ].map(({ value, label, description, Icon }) => {
+                        const selected = fulfillmentMethod === value;
+
+                        return (
+                          <button
+                            key={value}
+                            type="button"
+                            disabled={
+                              sendingNotification ||
+                              pickupSaved ||
+                              shippingSaved ||
+                              pickupNotified ||
+                              shippingNotified ||
+                              ["Delivered", "Cancelled"].includes(job.status)
+                            }
+                            onClick={() => selectFulfillmentMethod(value)}
+                            className={`w-full flex items-center gap-3 rounded-lg border p-3 text-left transition disabled:cursor-not-allowed ${
+                              selected
+                                ? "border-blue-500 bg-blue-50"
+                                : "border-gray-200 bg-white hover:border-blue-300"
+                            }`}
+                          >
+                            <Icon
+                              className={`h-5 w-5 shrink-0 ${
+                                selected ? "text-blue-600" : "text-gray-400"
+                              }`}
+                            />
+
+                            <div className="flex-1">
+                              <div className="text-sm font-medium text-gray-800">
+                                {label}
+                              </div>
+
+                              <div className="mt-0.5 text-xs text-gray-500">
+                                {description}
+                              </div>
+                            </div>
+
+                            {selected && (
+                              <CheckCircle2 className="h-4 w-4 shrink-0 text-blue-600" />
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {sendingNotification && job.status !== "Ready" ? (
+                      <div className="mt-2 text-xs text-blue-600">
+                        Saving...
+                      </div>
+                    ) : (
+                      fulfillmentMethod && (
+                        <div className="mt-2 flex items-center gap-1 text-xs text-green-600">
+                          <CheckCircle2 className="h-3.5 w-3.5" />
+                          Saved automatically
+                        </div>
+                      )
+                    )}
+
+                    {job.status !== "Ready" && notificationMessage && (
+                      <div className="mt-3 text-sm text-red-600">
+                        {notificationMessage}
+                      </div>
+                    )}
+                  </div>
                   {job.status === "Ready" && (
                     <div className="mt-6 border-t pt-6">
                       <div className="mb-4"></div>
-
-                      {/* FULFILLMENT METHOD */}
-
-                      <label className="block text-sm font-medium text-gray-700 mb-2">
-                        Fulfillment Method
-                      </label>
-
-                      <select
-                        value={fulfillmentMethod}
-                        disabled={sendingNotification}
-                        onChange={(e) =>
-                          selectFulfillmentMethod(e.target.value)
-                        }
-                        className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-blue-500 disabled:bg-gray-100"
-                      >
-                        <option value="">Select method...</option>
-                        <option value="pickup">Ready for Pickup</option>
-                        <option value="shipping">Ready for Shipping</option>
-                      </select>
 
                       {/* LOADING */}
 
@@ -894,7 +1023,11 @@ export default function JobModal({ job, onClose }) {
         open={showConfirmPickup}
         onClose={() => setShowConfirmPickup(false)}
         onConfirm={completePickup}
-        invoiceNumber={job.invoice?.invoiceNumber}
+        invoiceNumber={
+          isWebsiteOrder
+            ? `FG${job.websiteOrderId}`
+            : job.invoice?.invoiceNumber
+        }
       />
       <CreateCustomerModal
         open={editCustomerOpen}

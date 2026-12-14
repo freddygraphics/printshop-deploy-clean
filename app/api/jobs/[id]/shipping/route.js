@@ -13,6 +13,7 @@ export async function PATCH(req, context) {
         id: jobId,
       },
       include: {
+        websiteOrder: true,
         invoice: {
           select: {
             id: true,
@@ -26,6 +27,12 @@ export async function PATCH(req, context) {
 
     if (!job) {
       return NextResponse.json({ error: "Job not found" }, { status: 404 });
+    }
+    if (job.archived) {
+      return NextResponse.json(
+        { error: "This job is archived." },
+        { status: 409 },
+      );
     }
 
     if (job.status === "Delivered") {
@@ -76,14 +83,66 @@ export async function PATCH(req, context) {
 
     // COMPLETAR JOB
 
-    const updatedJob = await prisma.job.update({
-      where: {
-        id: jobId,
-      },
-      data: {
-        status: "Delivered",
-        deliveredAt: new Date(),
-      },
+    if (
+      job.websiteOrderId &&
+      (job.websiteOrder?.workflow?.paymentStatus !== "PAID" ||
+        job.websiteOrder?.customFields?.squarePayment?.status !== "COMPLETED")
+    ) {
+      return NextResponse.json(
+        { error: "Website order payment is not confirmed." },
+        { status: 400 },
+      );
+    }
+
+    const now = new Date();
+
+    const updatedJob = await prisma.$transaction(async (tx) => {
+      const completedJob = await tx.job.update({
+        where: {
+          id: jobId,
+        },
+        data: {
+          status: "Delivered",
+          deliveredAt: now,
+        },
+      });
+
+      if (completedJob.websiteOrderId) {
+        const websiteOrder = await tx.order.findUnique({
+          where: {
+            id: completedJob.websiteOrderId,
+          },
+        });
+
+        if (!websiteOrder) {
+          throw new Error("Website order not found.");
+        }
+
+        const customFields = websiteOrder.customFields || {};
+
+        await tx.order.update({
+          where: {
+            id: completedJob.websiteOrderId,
+          },
+          data: {
+            status: "Shipped",
+
+            customFields: {
+              ...customFields,
+
+              shipping: {
+                ...(customFields.shipping || {}),
+                trackingNumber: completedJob.trackingNumber,
+                trackingNumbers: completedJob.trackingNumbers,
+                shippingPackages: completedJob.shippingPackages,
+                shippedAt: now.toISOString(),
+              },
+            },
+          },
+        });
+      }
+
+      return completedJob;
     });
 
     return NextResponse.json(updatedJob);

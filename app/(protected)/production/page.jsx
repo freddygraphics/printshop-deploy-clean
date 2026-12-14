@@ -82,6 +82,15 @@ export default function ProductionBoardPage() {
     };
 
     jobs.forEach((job) => {
+      // Exclude completed, cancelled and archived jobs
+      if (
+        job.status === "Delivered" ||
+        job.status === "Cancelled" ||
+        job.archived
+      ) {
+        return;
+      }
+
       const status = map[job.status] ? job.status : "Pending";
 
       map[status].push(job);

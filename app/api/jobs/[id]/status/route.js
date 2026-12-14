@@ -1,4 +1,4 @@
-﻿export const dynamic = "force-dynamic";
+export const dynamic = "force-dynamic";
 
 import { NextResponse } from "next/server";
 import crypto from "crypto";
@@ -37,7 +37,24 @@ export async function PUT(req, context) {
     // DETECTAR CUANDO ENTRA A READY
     // --------------------------------------------
 
-    const becomingReady = currentJob.status !== "Ready" && status === "Ready";
+    if (currentJob.archived) {
+  return NextResponse.json(
+    { error: "This job is archived." },
+    { status: 409 },
+  );
+}
+
+if (
+  currentJob.websiteOrderId &&
+  (status === "Delivered" || currentJob.status === "Delivered")
+) {
+  return NextResponse.json(
+    { error: "Use the pickup or shipping workflow." },
+    { status: 409 },
+  );
+}
+
+const becomingReady = currentJob.status !== "Ready" && status === "Ready";
 
     const data = {
       status,
@@ -71,11 +88,40 @@ export async function PUT(req, context) {
     // ACTUALIZAR JOB
     // --------------------------------------------
 
-    const job = await prisma.job.update({
-      where: {
-        id: jobId,
-      },
-      data,
+    const job = await prisma.$transaction(async (tx) => {
+      const updatedJob = await tx.job.update({
+        where: {
+          id: jobId,
+        },
+        data,
+      });
+
+      if (updatedJob.websiteOrderId) {
+        const statusMap = {
+          Pending: "Design",
+          Design: "Design",
+          Proofing: "Design",
+          Approved: "Design",
+          Production: "Production",
+          Ready: "Ready",
+          Cancelled: "Cancelled",
+        };
+
+        const websiteStatus = statusMap[status];
+
+        if (websiteStatus) {
+          await tx.order.update({
+            where: {
+              id: updatedJob.websiteOrderId,
+            },
+            data: {
+              status: websiteStatus,
+            },
+          });
+        }
+      }
+
+      return updatedJob;
     });
 
     // IMPORTANTE:

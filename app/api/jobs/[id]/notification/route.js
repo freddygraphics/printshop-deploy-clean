@@ -4,6 +4,7 @@ import { NextResponse } from "next/server";
 
 import prisma from "@/lib/db";
 import { sendEmail } from "@/lib/mailer";
+import { formatOrderNumber } from "@/lib/order-number";
 const SHIPPING_CARRIERS = ["UPS", "USPS", "FedEx", "DHL", "Other"];
 
 function getTrackingUrl(carrier, trackingNumber) {
@@ -117,6 +118,7 @@ export async function POST(req, context) {
 
       include: {
         client: true,
+        websiteOrder: true,
 
         invoice: {
           select: {
@@ -138,8 +140,16 @@ export async function POST(req, context) {
       );
     }
 
+    if (job.archived) {
+      return NextResponse.json(
+        { error: "This job is archived." },
+        { status: 409 },
+      );
+    }
+
+
     // --------------------------------------------------
-    // SOLO PERMITIR SI EL JOB ESTÁ READY
+    // SOLO PERMITIR SI EL JOB ESTÃ READY
     // --------------------------------------------------
 
     if (job.status !== "Ready") {
@@ -152,8 +162,20 @@ export async function POST(req, context) {
         },
       );
     }
-
-    const customerEmail = job.client?.email?.trim();
+    if (
+      job.websiteOrderId &&
+      job.websiteOrder?.customFields?.fulfillment?.method !== method
+    ) {
+      return NextResponse.json(
+        {
+          error: "Fulfillment method must match the website order.",
+        },
+        { status: 400 },
+      );
+    }
+    const customerEmail = (
+      job.websiteOrder?.customFields?.customer?.email || job.client?.email
+    )?.trim();
 
     if (
       !customerEmail &&
@@ -171,8 +193,14 @@ export async function POST(req, context) {
       );
     }
 
-    const customerName = job.client?.name || "Customer";
-    const jobNumber = job.jobNumber;
+    const customerName =
+      job.websiteOrder?.customFields?.customer?.fullName ||
+      job.client?.name ||
+      "Customer";
+
+    const jobNumber = job.websiteOrderId
+      ? formatOrderNumber(job.websiteOrderId)
+      : job.jobNumber;
 
     // ==================================================
     // READY FOR PICKUP
@@ -187,6 +215,7 @@ export async function POST(req, context) {
           },
           data: {
             fulfillmentMethod: "pickup",
+            pickupConfirmedAt: new Date(),
             trackingNumber: null,
             trackingNumbers: [],
             shippingPackages: [],
@@ -329,7 +358,7 @@ margin: 0;
                   font-weight: 700;
                 "
               >
-                Monday – Friday
+                Monday â€“ Friday
               </td>
 
               <td
@@ -338,7 +367,7 @@ margin: 0;
                   text-align: right;
                 "
               >
-                9:30 AM – 6:00 PM
+                9:30 AM â€“ 6:00 PM
               </td>
             </tr>
 
@@ -353,7 +382,7 @@ margin: 0;
                   text-align: right;
                 "
               >
-                12:00 PM – 1:00 PM
+                12:00 PM â€“ 1:00 PM
               </td>
             </tr>
 
@@ -373,7 +402,7 @@ margin: 0;
                   text-align: right;
                 "
               >
-                10:00 AM – 5:00 PM
+                10:00 AM â€“ 5:00 PM
               </td>
             </tr>
 
@@ -388,7 +417,7 @@ margin: 0;
                   text-align: right;
                 "
               >
-                12:00 PM – 1:00 PM
+                12:00 PM â€“ 1:00 PM
               </td>
             </tr>
 
@@ -477,7 +506,7 @@ margin: 0;
           border-top: 1px solid #e5e7eb;
         "
       >
-        Freddy Graphics LLC · Newark, New Jersey
+        Freddy Graphics LLC Â· Newark, New Jersey
       </div>
     </div>
   `,
@@ -493,6 +522,7 @@ margin: 0;
 
         data: {
           fulfillmentMethod: "pickup",
+          pickupConfirmedAt: new Date(),
           readyNotifiedAt: new Date(),
           trackingNumber: null,
           trackingNumbers: [],
@@ -500,7 +530,7 @@ margin: 0;
         },
       });
 
-      console.log(`✅ PICKUP notification sent for Job #${jobNumber}`);
+      console.log(`âœ… PICKUP notification sent for Job #${jobNumber}`);
 
       return NextResponse.json({
         success: true,
@@ -753,7 +783,7 @@ margin: 0;
                 border-top: 1px solid #e5e7eb;
               "
             >
-              Freddy Graphics LLC · Newark, New Jersey
+              Freddy Graphics LLC Â· Newark, New Jersey
             </div>
 
           </div>
@@ -779,7 +809,7 @@ margin: 0;
       });
 
       console.log(
-        `✅ SHIPPING notification sent for Job #${jobNumber} - ${trackingNumber}`,
+        `âœ… SHIPPING notification sent for Job #${jobNumber} - ${trackingNumber}`,
       );
 
       return NextResponse.json({
@@ -794,7 +824,7 @@ margin: 0;
       });
     }
   } catch (error) {
-    console.error("❌ JOB NOTIFICATION ERROR:", error);
+    console.error("âŒ JOB NOTIFICATION ERROR:", error);
 
     return NextResponse.json(
       {

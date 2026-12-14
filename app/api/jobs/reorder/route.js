@@ -24,7 +24,6 @@ export async function POST(req) {
       prisma.job.update({
         where: { id: job.id },
         data: {
-          status: job.status,
           position: job.position,
         },
       }),
@@ -41,4 +40,3 @@ export async function POST(req) {
     );
   }
 }
-

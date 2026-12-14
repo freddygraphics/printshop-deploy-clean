@@ -21,11 +21,21 @@ export async function GET() {
         status: "Delivered",
         archived: false,
 
-        // Solo archivar trabajos que YA fueron recogidos
-        pickedUpAt: {
-          not: null,
-          lt: sevenDaysAgo,
-        },
+        OR: [
+          {
+            pickedUpAt: {
+              not: null,
+              lt: sevenDaysAgo,
+            },
+          },
+          {
+            fulfillmentMethod: "shipping",
+            deliveredAt: {
+              not: null,
+              lt: sevenDaysAgo,
+            },
+          },
+        ],
       },
 
       data: {
@@ -50,7 +60,7 @@ export async function GET() {
         archived: false,
 
         status: {
-          not: "Cancelled",
+          notIn: ["Cancelled", "Delivered"],
         },
 
         pickedUpAt: null,
@@ -65,6 +75,19 @@ export async function GET() {
         position: true,
         description: true,
         createdAt: true,
+        dueDate: true,
+        invoiceId: true,
+        websiteOrderId: true,
+
+        items: {
+          select: {
+            id: true,
+            name: true,
+            qty: true,
+            unitPrice: true,
+            total: true,
+          },
+        },
 
         pickupToken: true,
         pickedUpAt: true,
@@ -74,6 +97,7 @@ export async function GET() {
         trackingNumbers: true,
         shippingPackages: true,
         readyNotifiedAt: true,
+        pickupConfirmedAt: true,
         shippingNotifiedAt: true,
 
         client: {
@@ -163,25 +187,43 @@ export async function POST(req) {
       );
     }
 
-    const lastJob = await prisma.job.findFirst({
-      orderBy: { jobNumber: "desc" },
-    });
+    const job = await prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`
+    SELECT pg_advisory_xact_lock(740002)
+  `;
 
-    const jobNumber = lastJob ? lastJob.jobNumber + 1 : 1001;
+      const lastJob = await tx.job.findFirst({
+        orderBy: {
+          jobNumber: "desc",
+        },
+      });
 
-    const pickupToken = crypto.randomUUID();
+      const counter = await tx.counter.findUnique({
+        where: { name: "jobNumber" },
+      });
 
-    const job = await prisma.job.create({
-      data: {
-        jobNumber,
-        invoiceId,
-        clientId: invoice.clientId,
-        status: "Pending",
-        position: 0,
+      const jobNumber =
+        Math.max(lastJob?.jobNumber ?? 0, counter?.value ?? 0) + 1;
 
-        // âœ… QR / PICKUP
-        pickupToken,
-      },
+      await tx.counter.upsert({
+        where: { name: "jobNumber" },
+        update: { value: jobNumber },
+        create: {
+          name: "jobNumber",
+          value: jobNumber,
+        },
+      });
+
+      return tx.job.create({
+        data: {
+          jobNumber,
+          invoiceId,
+          clientId: invoice.clientId,
+          status: "Pending",
+          position: 0,
+          pickupToken: crypto.randomUUID(),
+        },
+      });
     });
 
     return NextResponse.json(job, { status: 201 });

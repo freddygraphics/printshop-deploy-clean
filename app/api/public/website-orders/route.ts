@@ -1,8 +1,9 @@
-import { timingSafeEqual } from "node:crypto";
+import { timingSafeEqual, randomUUID } from "node:crypto";
 import { formatOrderNumber } from "@/lib/order-number";
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { sendEmail } from "@/lib/mailer";
+
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
@@ -164,113 +165,330 @@ export async function POST(request: Request) {
       );
     }
 
+    // ============================
+    // VERIFY PAYMENT WITH SQUARE
+    // ============================
+
+    if (!process.env.SQUARE_ACCESS_TOKEN) {
+      return NextResponse.json(
+        { error: "Square is not configured." },
+        { status: 500 },
+      );
+    }
+
+    const paymentResponse = await fetch(
+      `https://connect.squareup.com/v2/payments/${encodeURIComponent(body.squarePayment.id)}`,
+      {
+        method: "GET",
+        headers: {
+          Authorization: `Bearer ${process.env.SQUARE_ACCESS_TOKEN}`,
+          "Square-Version": "2024-01-18",
+          "Content-Type": "application/json",
+        },
+        cache: "no-store",
+      },
+    );
+
+    if (!paymentResponse.ok) {
+      return NextResponse.json(
+        { error: "Could not verify Square payment." },
+        { status: 502 },
+      );
+    }
+
+    const paymentData = await paymentResponse.json();
+    const verifiedPayment = paymentData?.payment;
+
+    const expectedAmount = Math.round(Number(body.pricing?.total) * 100);
+
+    if (
+      !verifiedPayment ||
+      verifiedPayment.id !== body.squarePayment.id ||
+      verifiedPayment.status !== "COMPLETED" ||
+      !Number.isSafeInteger(expectedAmount) ||
+      expectedAmount <= 0 ||
+      Number(verifiedPayment.amount_money?.amount) !== expectedAmount ||
+      verifiedPayment.amount_money?.currency !== "USD" ||
+      Number(verifiedPayment.refunded_money?.amount || 0) > 0
+    ) {
+      return NextResponse.json(
+        { error: "Square payment verification failed." },
+        { status: 400 },
+      );
+    }
+    // ============================
+    // VALIDATE ORDER ITEMS
+    // ============================
+
+    if (
+      body.fulfillment?.method !== "pickup" &&
+      body.fulfillment?.method !== "shipping"
+    ) {
+      return NextResponse.json(
+        { error: "Invalid fulfillment method." },
+        { status: 400 },
+      );
+    }
+
+    if (
+      body.cart.some(
+        (item) =>
+          !item.productName ||
+          !Number.isSafeInteger(item.qty) ||
+          item.qty <= 0 ||
+          !Number.isFinite(item.price) ||
+          item.price < 0,
+      )
+    ) {
+      return NextResponse.json(
+        { error: "Invalid order items." },
+        { status: 400 },
+      );
+    }
+
+    const cartSubtotal = body.cart.reduce(
+      (sum, item) => sum + Math.round(item.price * 100),
+      0,
+    );
+
+    if (cartSubtotal !== Math.round(body.pricing.subtotal * 100)) {
+      return NextResponse.json(
+        { error: "Order subtotal does not match." },
+        { status: 400 },
+      );
+    }
+
+    const calculatedTotal =
+      cartSubtotal +
+      Math.round(body.pricing.shippingFee * 100) +
+      Math.round(body.pricing.salesTax * 100);
+
+    if (calculatedTotal !== expectedAmount) {
+      return NextResponse.json(
+        { error: "Order total does not match." },
+        { status: 400 },
+      );
+    }
     /*
       FIND OR CREATE CLIENT
     */
+    const result = await prisma.$transaction(async (tx) => {
+      // Prevent concurrent website order creation
+      await tx.$executeRaw`
+    SELECT pg_advisory_xact_lock(740001)
+  `;
 
-    let client = await prisma.client.findFirst({
-      where: {
-        email: body.customer.email,
-        deletedAt: null,
-      },
-    });
-
-    if (!client) {
-      client = await prisma.client.create({
-        data: {
-          name: body.customer.fullName,
-          company: body.customer.businessName || null,
-          email: body.customer.email,
-          phone: body.customer.phone || null,
-
-          ...(body.fulfillment.method === "shipping"
-            ? {
-                address: body.fulfillment.address || null,
-                city: body.fulfillment.city || null,
-                state: body.fulfillment.state || null,
-                zip: body.fulfillment.zip || null,
-                country: "USA",
-              }
-            : {}),
-        },
-      });
-    } else {
-      client = await prisma.client.update({
+      // Prevent duplicate Square payments
+      const existingOrder = await tx.order.findFirst({
         where: {
-          id: client.id,
+          customFields: {
+            path: ["squarePayment", "id"],
+            equals: body.squarePayment.id,
+          },
         },
-
-        data: {
-          name: body.customer.fullName,
-          company: body.customer.businessName || null,
-          email: body.customer.email,
-          phone: body.customer.phone || null,
-
-          ...(body.fulfillment.method === "shipping"
-            ? {
-                address: body.fulfillment.address || null,
-                city: body.fulfillment.city || null,
-                state: body.fulfillment.state || null,
-                zip: body.fulfillment.zip || null,
-                country: "USA",
-              }
-            : {}),
+        include: {
+          client: true,
         },
       });
-    }
 
-    /*
+      if (existingOrder) {
+        return {
+          order: existingOrder,
+          client: existingOrder.client,
+          duplicate: true,
+        };
+      }
+      let client = await prisma.client.findFirst({
+        where: {
+          email: body.customer.email,
+          deletedAt: null,
+        },
+      });
+
+      if (!client) {
+        client = await prisma.client.create({
+          data: {
+            name: body.customer.fullName,
+            company: body.customer.businessName || null,
+            email: body.customer.email,
+            phone: body.customer.phone || null,
+
+            ...(body.fulfillment.method === "shipping"
+              ? {
+                  address: body.fulfillment.address || null,
+                  city: body.fulfillment.city || null,
+                  state: body.fulfillment.state || null,
+                  zip: body.fulfillment.zip || null,
+                  country: "USA",
+                }
+              : {}),
+          },
+        });
+      } else {
+        client = await prisma.client.update({
+          where: {
+            id: client.id,
+          },
+
+          data: {
+            name: body.customer.fullName,
+            company: body.customer.businessName || null,
+            email: body.customer.email,
+            phone: body.customer.phone || null,
+
+            ...(body.fulfillment.method === "shipping"
+              ? {
+                  address: body.fulfillment.address || null,
+                  city: body.fulfillment.city || null,
+                  state: body.fulfillment.state || null,
+                  zip: body.fulfillment.zip || null,
+                  country: "USA",
+                }
+              : {}),
+          },
+        });
+      }
+
+      /*
       CREATE WEBSITE ORDER
     */
 
-    const order = await prisma.order.create({
-      data: {
-        clientId: client.id,
+      const order = await prisma.order.create({
+        data: {
+          clientId: client.id,
 
-        status: "Design",
+          status: "Design",
 
-        priority: "Normal",
+          priority: "Normal",
 
-        notes: `Website order paid with Square. Payment ID: ${body.squarePayment.id}`,
+          notes: `Website order paid with Square. Payment ID: ${body.squarePayment.id}`,
 
-        customFields: {
-          source: "website",
+          customFields: {
+            source: "website",
 
-          customer: body.customer,
+            customer: body.customer,
 
-          fulfillment: body.fulfillment,
+            fulfillment: body.fulfillment,
 
-          items: body.cart,
+            items: body.cart,
 
-          pricing: body.pricing,
+            pricing: body.pricing,
 
-          squarePayment: body.squarePayment,
+            squarePayment: body.squarePayment,
 
-          artworkStatus: body.cart.some((item) =>
-            item.options?.some((option) => {
-              const optionName = option.optionName?.toLowerCase() || "";
+            artworkStatus: body.cart.some((item) =>
+              item.options?.some((option) => {
+                const optionName = option.optionName?.toLowerCase() || "";
 
-              const valueLabel = option.valueLabel?.toLowerCase() || "";
+                const valueLabel = option.valueLabel?.toLowerCase() || "";
 
-              return (
-                optionName.includes("design") &&
-                (valueLabel.includes("own") ||
-                  valueLabel.includes("have") ||
-                  valueLabel.includes("artwork"))
-              );
-            }),
-          )
-            ? "WAITING_FOR_ARTWORK"
-            : "DESIGN_REQUIRED",
+                return (
+                  optionName.includes("design") &&
+                  (valueLabel.includes("own") ||
+                    valueLabel.includes("have") ||
+                    valueLabel.includes("artwork"))
+                );
+              }),
+            )
+              ? "WAITING_FOR_ARTWORK"
+              : "DESIGN_REQUIRED",
+          },
+
+          workflow: {
+            source: "website",
+            paymentStatus: "PAID",
+            fulfillmentMethod: body.fulfillment.method,
+          },
         },
+      });
 
-        workflow: {
-          source: "website",
-          paymentStatus: "PAID",
+      // ============================
+      // CREATE PRODUCTION JOB
+      // ============================
+
+      await tx.$executeRaw`
+    SELECT pg_advisory_xact_lock(740002)
+  `;
+
+      const lastJob = await tx.job.findFirst({
+        orderBy: {
+          jobNumber: "desc",
+        },
+        select: {
+          jobNumber: true,
+        },
+      });
+
+      const counter = await tx.counter.findUnique({
+        where: { name: "jobNumber" },
+      });
+
+      const jobNumber =
+        Math.max(lastJob?.jobNumber ?? 0, counter?.value ?? 0) + 1;
+
+      await tx.counter.upsert({
+        where: { name: "jobNumber" },
+        update: { value: jobNumber },
+        create: {
+          name: "jobNumber",
+          value: jobNumber,
+        },
+      });
+
+      await tx.job.create({
+        data: {
+          jobNumber,
+          websiteOrderId: order.id,
+          clientId: client.id,
+          status: "Pending",
+          position: 0,
+
+          description: `Website Order #${formatOrderNumber(order.id)}`,
+
           fulfillmentMethod: body.fulfillment.method,
+
+          pickupToken: randomUUID(),
+
+          items: {
+            create: body.cart.map((item) => ({
+              name: item.productName,
+              qty: item.qty,
+              unitPrice: item.price / item.qty,
+              total: item.price,
+            })),
+          },
         },
-      },
+      });
+
+      return {
+        order,
+        client,
+        duplicate: false,
+      };
     });
+
+    const { order, client, duplicate } = result;
+
+    if (!client) {
+      throw new Error("Website order client not found.");
+    }
+
+    // Return existing order without sending duplicate emails
+    if (duplicate) {
+      return NextResponse.json({
+        success: true,
+        order: {
+          id: order.id,
+          status: order.status,
+          createdAt: order.createdAt,
+        },
+        client: {
+          id: client.id,
+          name: client.name,
+          email: client.email,
+        },
+      });
+    }
     const orderNumber = formatOrderNumber(order.id);
 
     const productsHtml = body.cart

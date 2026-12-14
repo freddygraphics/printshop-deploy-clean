@@ -1,7 +1,7 @@
 "use client";
 
 import { formatOrderNumber } from "@/lib/order-number";
-
+import { FONT_MAP, NetworkIcon } from "@/components/products/SocialVinylAssets";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
@@ -712,17 +712,53 @@ export default function WebsiteOrderDetailPage() {
                               Social Vinyl Customization
                             </p>
 
-                            {/* TEXT PREVIEW */}
+                            {/* DESIGN PREVIEW */}
 
-                            <div className="rounded-lg bg-[#374151] px-4 py-8 text-center">
-                              <p
-                                className="break-all text-xl font-bold sm:text-3xl"
-                                style={{
-                                  color: item.customization.color,
-                                }}
-                              >
-                                {item.customization.text}
-                              </p>
+                            <div
+                              className="overflow-x-auto rounded-lg px-4 py-10"
+                              style={{
+                                backgroundColor: [
+                                  "#000000",
+                                  "#231F20",
+                                ].includes(
+                                  item.customization.color.toUpperCase(),
+                                )
+                                  ? "#e5e7eb"
+                                  : "#374151",
+                              }}
+                            >
+                              <div className="flex min-w-max items-center justify-center gap-3">
+                                {item.customization.network !== "None" && (
+                                  <div className="shrink-0">
+                                    <NetworkIcon
+                                      network={item.customization.network}
+                                      style={item.customization.iconStyle}
+                                      color={item.customization.color}
+                                      size={42}
+                                    />
+                                  </div>
+                                )}
+
+                                <span
+                                  className={`whitespace-nowrap ${
+                                    FONT_MAP[item.customization.font]
+                                      ?.className || ""
+                                  }`}
+                                  style={{
+                                    color: item.customization.color,
+                                    fontFamily:
+                                      FONT_MAP[item.customization.font]
+                                        ?.family || item.customization.font,
+                                    fontWeight:
+                                      FONT_MAP[item.customization.font]
+                                        ?.weight || 400,
+                                    fontSize: "36px",
+                                    lineHeight: 1.2,
+                                  }}
+                                >
+                                  {item.customization.text}
+                                </span>
+                              </div>
                             </div>
 
                             {/* CONFIGURATION DETAILS */}

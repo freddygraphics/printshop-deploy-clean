@@ -1,15 +1,16 @@
 export default function JobDetailsTab({ job }) {
-  const items = job.invoice?.invoiceItems || [];
+  const items = job.websiteOrderId
+    ? job.items || []
+    : job.invoice?.invoiceItems || [];
 
   return (
     <div className="space-y-6">
-      {/* PRODUCTS FROM INVOICE */}
       <div>
         <div className="text-xs text-gray-400 mb-2">Products</div>
 
         {items.length === 0 ? (
           <div className="text-sm text-gray-500 italic">
-            No products in invoice
+            No products in order
           </div>
         ) : (
           <div className="border rounded-lg divide-y bg-white">
